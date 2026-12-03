@@ -1,0 +1,29 @@
+{
+  "_note": "게시판 설정. selector 는 목록의 링크를 가리키는 CSS 선택자. 비우면 자동 추정(가장 많이 반복되는 상세링크 패턴).",
+  "boards": [
+    { "id": "krds-news",   "group": "제도", "org": "KRDS 정부디자인시스템", "title": "새소식",
+      "url": "https://www.krds.go.kr/html/site/community/community_01.html" },
+    { "id": "krds-data",   "group": "제도", "org": "KRDS 정부디자인시스템", "title": "자료실",
+      "url": "https://www.krds.go.kr/html/site/community/community_04.html" },
+    { "id": "wa-notice",   "group": "제도", "org": "한국정보접근성인증평가원", "title": "공지사항",
+      "url": "https://www.wa.or.kr/board/list.asp?BoardID=0001" },
+    { "id": "wa-data",     "group": "제도", "org": "한국정보접근성인증평가원", "title": "자료실",
+      "url": "https://www.wa.or.kr/board/list.asp?BoardID=0002" },
+    { "id": "kats-notice", "group": "제도", "org": "국가기술표준원", "title": "공지·공고",
+      "url": "https://www.kats.go.kr/content.do?cmsid=13" },
+
+    { "id": "cb-gosi",     "group": "충북", "org": "충청북도", "title": "고시/공고",
+      "url": "https://www.chungbuk.go.kr/www/selectGosiPblancList.do?key=422" },
+    { "id": "cb-press",    "group": "충북", "org": "충청북도", "title": "보도자료",
+      "url": "https://www.chungbuk.go.kr/www/selectBbsNttList.do?bbsNo=65&key=429" },
+    { "id": "cb-notice",   "group": "충북", "org": "충청북도", "title": "공지사항",
+      "url": "https://www.chungbuk.go.kr/www/selectBbsNttList.do?bbsNo=2513&key=5062" },
+
+    { "id": "kedi-notice", "group": "기관", "org": "한국교육개발원", "title": "공지사항",
+      "url": "https://www.kedi.re.kr/khome/main/announce/listNoticeAnnounceForm.do" },
+    { "id": "kedi-bid",    "group": "기관", "org": "한국교육개발원", "title": "입찰공고",
+      "url": "https://www.kedi.re.kr/khome/main/announce/listBidAnnounceForm.do" },
+    { "id": "kistep-news", "group": "기관", "org": "한국과학기술기획평가원", "title": "알림·소식",
+      "url": "https://www.kistep.re.kr/menu.es?mid=a10402000000" }
+  ]
+}
