@@ -1,0 +1,16 @@
+{
+  "_note": "차단된 피드: 요즘IT(405), NAVER D2(403), 우아한형제들(403) — 봇 차단으로 RSS 불가. 필요하면 별도 수집 방식 검토.",
+  "sources": [
+    { "id": "nng",      "name": "Nielsen Norman Group", "url": "https://www.nngroup.com/feed/rss/",                  "tag": "UX" },
+    { "id": "smashing", "name": "Smashing Magazine",     "url": "https://www.smashingmagazine.com/feed/",             "tag": "UX/FE" },
+    { "id": "webdev",   "name": "web.dev",               "url": "https://web.dev/static/blog/feed.xml",               "tag": "표준/성능" },
+    { "id": "chrome",   "name": "Chrome Developers",     "url": "https://developer.chrome.com/static/blog/feed.xml",  "tag": "브라우저" },
+    { "id": "webkit",   "name": "WebKit Blog",           "url": "https://webkit.org/feed/",                           "tag": "브라우저" },
+    { "id": "uxcoll",   "name": "UX Collective",         "url": "https://uxdesign.cc/feed",                           "tag": "UX" },
+    { "id": "toss",     "name": "토스 기술블로그",         "url": "https://toss.tech/rss.xml",                          "tag": "국내" },
+    { "id": "kakao",    "name": "카카오 기술블로그",       "url": "https://tech.kakao.com/feed/",                       "tag": "국내" },
+    { "id": "daangn",   "name": "당근 기술블로그",         "url": "https://medium.com/feed/daangn",                     "tag": "국내" },
+    { "id": "line",     "name": "LINE Engineering",      "url": "https://engineering.linecorp.com/ko/feed/index.html","tag": "국내" },
+    { "id": "gaerae",   "name": "개발자스럽다",            "url": "https://blog.gaerae.com/feeds/posts/default",        "tag": "국내" }
+  ]
+}
