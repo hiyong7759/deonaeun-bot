@@ -296,3 +296,5 @@ dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 }
 .model-btn .eff{color:var(--faint);margin-left:6px}.model-btn .eff:not(:empty)::before{content:'·';margin-right:6px}
 #menu-model{min-width:260px}#menu-model .seg{margin:4px 8px 8px}
+.tag{cursor:pointer;border:1px solid transparent}.tag.off{color:var(--muted);background:var(--bg);border-color:var(--line2)}
+#main.dragging{outline:0}

@@ -80,7 +80,7 @@ function greeting() {
 }
 
 // ── 팝오버 메뉴 ───────────────────────────────────────────────────────────
-const MENUS = ['#menu-plus', '#menu-model', '#menu-user'];
+const MENUS = ['#menu-model', '#menu-user'];
 function closeMenus(except) { MENUS.forEach((m) => { if (m !== except) $(m).hidden = true; }); }
 function toggleMenu(sel) { const m = $(sel); const was = m.hidden; closeMenus(); m.hidden = !was; }
 document.addEventListener('click', (e) => {
@@ -108,7 +108,7 @@ function renderEffort() {
   $('#effort-label').textContent = EFFORT_LABEL[state.effort] || '';
 }
 function renderSearch() {
-  $('#sw-search').classList.toggle('on', state.search); $('#tag-search').hidden = !state.search; store.set('search2', state.search ? '1' : '0');
+  $('#tag-search').classList.toggle('off', !state.search); store.set('search2', state.search ? '1' : '0');
 }
 
 // ── 이름·메타·사용량 ──────────────────────────────────────────────────────
@@ -513,11 +513,10 @@ function bind() {
   $('#scrim').onclick = () => toggleSide(false);
   $('#conv-q').addEventListener('input', renderConvs);
 
-  $('#btn-plus').onclick = () => toggleMenu('#menu-plus');
+  $('#btn-plus').onclick = () => $('#file').click();
   $('#btn-model').onclick = () => toggleMenu('#menu-model');
   $('#btn-user').onclick = () => toggleMenu('#menu-user');
-  $('#mi-attach').onclick = () => { closeMenus(); $('#file').click(); };
-  $('#mi-search').onclick = () => { state.search = !state.search; renderSearch(); };
+  $('#tag-search').onclick = () => { state.search = !state.search; renderSearch(); };
   $('#mi-usage').onclick = () => { closeMenus(); showUsage(); };
   $('#mi-report').onclick = () => { closeMenus(); openReport(); };
   $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
@@ -533,9 +532,12 @@ function bind() {
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
   $('#file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
   const comp = $('#composer');
-  ['dragenter', 'dragover'].forEach((n) => comp.addEventListener(n, (e) => { e.preventDefault(); comp.classList.add('drag'); }));
-  ['dragleave', 'drop'].forEach((n) => comp.addEventListener(n, (e) => { e.preventDefault(); comp.classList.remove('drag'); }));
-  comp.addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
+  const main = $('#main'); let dn = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  main.addEventListener('dragenter', (e) => { if (hasFiles(e)) { e.preventDefault(); dn++; comp.classList.add('drag'); } });
+  main.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+  main.addEventListener('dragleave', () => { if (--dn <= 0) { dn = 0; comp.classList.remove('drag'); } });
+  main.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dn = 0; comp.classList.remove('drag'); showView('chat'); addFiles([...e.dataTransfer.files]); });
   inp.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   let qt; $('#board-q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(() => { state.board.q = e.target.value.trim(); loadBoard(true); }, 300); });
   $('#board-more').onclick = () => loadBoard(false);

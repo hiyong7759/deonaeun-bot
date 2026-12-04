@@ -80,15 +80,9 @@
           <div id="chips" class="chips"></div>
           <textarea id="input" rows="1" placeholder="오늘 어떤 도움이 필요하세요?" title="Enter 전송 · Shift+Enter 줄바꿈"></textarea>
           <div class="bar">
-            <div class="pop-anchor">
-              <button type="button" id="btn-plus" class="icon-btn round" title="추가" aria-haspopup="menu"><svg class="i"><use href="#i-plus"/></svg></button>
-              <div id="menu-plus" class="menu up" hidden role="menu">
-                <button type="button" class="mi" id="mi-attach"><svg class="i"><use href="#i-clip"/></svg>파일 또는 사진 추가</button>
-                <button type="button" class="mi" id="mi-search"><svg class="i"><use href="#i-globe"/></svg><span class="grow">웹 검색</span><span class="sw" id="sw-search"></span></button>
-              </div>
-            </div>
+            <button type="button" id="btn-plus" class="icon-btn round" title="파일 또는 사진 추가 (끌어다 놓기·붙여넣기도 가능)"><svg class="i"><use href="#i-plus"/></svg></button>
             <input type="file" id="file" multiple hidden>
-            <span id="tag-search" class="tag" hidden><svg class="i sm"><use href="#i-globe"/></svg>웹 검색</span>
+            <button type="button" id="tag-search" class="tag" title="웹 검색 켜기/끄기"><svg class="i sm"><use href="#i-globe"/></svg>웹 검색</button>
             <span class="grow"></span>
             <div class="pop-anchor">
               <button type="button" id="btn-model" class="model-btn" aria-haspopup="menu"><span id="model-label">모델</span><span id="effort-label" class="eff"></span><svg class="i sm"><use href="#i-down"/></svg></button>
