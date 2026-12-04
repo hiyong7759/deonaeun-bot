@@ -1,6 +1,6 @@
 # 업무 도우미 (사내 Claude 채팅)
 
-접속 주소: https://hiyong.xyz (허용 IP 에서만 열림. `wrangler.toml` 의 `routes` 로 연결)
+접속 주소: https://chat.hiyong.xyz (허용 IP 에서만 열림. `wrangler.toml` 의 `routes` 로 연결)
 
 로그인 없이, **허용한 공인 IP 에서만** 열리는 Claude 채팅 + 정보 게시판. Cloudflare Workers 하나로 돌아간다.
 
