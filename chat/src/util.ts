@@ -1,5 +1,4 @@
 export interface Env {
-  ASSETS: Fetcher;
   DB: D1Database;
   ANTHROPIC_API_KEY: string;
   ANTHROPIC_BASE_URL?: string; // 테스트용 모의 서버 주소

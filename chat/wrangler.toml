@@ -3,16 +3,13 @@ main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
 
-# 모든 요청이 먼저 Worker 를 거치게 한다(허용 IP 검사를 정적 파일에도 적용하려고).
-[assets]
-directory = "./public"
-binding = "ASSETS"
-run_worker_first = true
+workers_dev = true    # https://deonaeun-chat.<계정>.workers.dev
+preview_urls = false  # 버전별 미리보기 주소는 쓰지 않는다
 
 [[d1_databases]]
 binding = "DB"
 database_name = "deonaeun-chat"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"   # npx wrangler d1 create deonaeun-chat 결과의 id
+database_id = "6a307cfd-40f1-40c6-aa15-5118fbb9f5e9"
 migrations_dir = "migrations"
 
 # 비밀이 아닌 설정. 바꾸려면 여기를 고치고 다시 배포하거나, 대시보드에서 같은 이름의 변수를 쓴다.

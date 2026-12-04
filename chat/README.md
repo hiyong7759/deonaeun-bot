@@ -22,7 +22,7 @@
 ```bash
 cd chat && npm ci
 npx wrangler login                       # 브라우저로 Cloudflare 로그인
-npx wrangler d1 create deonaeun-chat     # 출력된 database_id 를 wrangler.toml 에 붙여 넣는다
+npx wrangler d1 create deonaeun-chat     # 출력된 database_id 를 wrangler.toml 에 붙여 넣는다(이미 반영돼 있으면 건너뜀)
 npx wrangler d1 migrations apply deonaeun-chat --remote
 
 # 비밀 값 — 각각 실행하면 값을 물어본다(코드·저장소에 남지 않는다)
@@ -30,12 +30,14 @@ npx wrangler secret put ANTHROPIC_API_KEY   # Anthropic 콘솔의 API 키
 npx wrangler secret put ALLOWED_IPS         # 허용 공인 IP. 쉼표로 여러 개, 대역은 203.0.113.0/24 형식
 npx wrangler secret put INGEST_TOKEN        # 게시판 올리기용. 24자 이상 무작위 문자열
 
-npx wrangler deploy
+npm run deploy                           # 화면 파일을 코드에 내장한 뒤 배포(build → wrangler deploy)
 ```
 
 **허용 IP 는 저장소가 아니라 Cloudflare 비밀 값에 둔다**(저장소가 공개일 수 있어서). 공인 IP 가 바뀌면 `npx wrangler secret put ALLOWED_IPS` 를 다시 하거나 Cloudflare 대시보드(Workers → 설정 → 변수 및 비밀)에서 값만 고치면 즉시 반영된다. 재배포는 필요 없다.
 
 허용 목록이 비어 있으면 아무도 못 들어온다(닫힌 상태가 기본).
+
+화면 파일(`public/`)은 정적 파일 업로드 기능을 쓰지 않고 `src/assets.generated.ts` 로 코드에 내장해서 올린다. 이 파일은 자동 생성이라 저장소에 없다. `npm run dev`·`npm run deploy`·`npm run typecheck` 가 알아서 만든다. Cloudflare 의 Git 연동 빌드를 쓴다면 빌드 명령을 `npm run build` 로 지정한다.
 
 ## 설정 (`wrangler.toml` 의 `[vars]`)
 
@@ -74,7 +76,7 @@ cd chat
 printf 'ANTHROPIC_API_KEY=x\nANTHROPIC_BASE_URL=http://127.0.0.1:8799\nDEV_ALLOW_ALL=1\nINGEST_TOKEN=test-ingest-token-0123456789abcdef\n' > .dev.vars
 npx wrangler d1 migrations apply deonaeun-chat --local
 node test/mock-anthropic.mjs &     # 모의 Anthropic 서버
-npx wrangler dev --local &         # http://localhost:8787
+npm run dev -- --local &           # http://localhost:8787
 node test/smoke.mjs                # 통합 테스트
 ```
 

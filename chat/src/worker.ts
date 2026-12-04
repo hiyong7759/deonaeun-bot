@@ -1,3 +1,4 @@
+import { ASSETS } from './assets.generated';
 import { budgetInfo, defaultModel, deleteConversation, enabledModels, getConversation, handleChat, handleUpload, listConversations, spendSince, usageReport } from './chat';
 import { ingest, listItems } from './board';
 import { EFFORTS } from './models';
@@ -25,7 +26,13 @@ export default {
     const ip = req.headers.get('cf-connecting-ip');
     if (env.DEV_ALLOW_ALL !== '1' && !ipAllowed(ip, env.ALLOWED_IPS)) return new Response('Not Found', { status: 404 });
 
-    if (!url.pathname.startsWith('/api/')) return withHeaders(await env.ASSETS.fetch(req));
+    if (!url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });
+      const a = ASSETS[url.pathname === '/' ? '/index.html' : url.pathname];
+      if (!a) return new Response('Not Found', { status: 404 });
+      const cache = url.pathname.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-cache';
+      return withHeaders(new Response(req.method === 'HEAD' ? null : a.body, { headers: { 'content-type': a.type, 'cache-control': cache } }));
+    }
 
     try {
       if (url.pathname === '/api/me') {
