@@ -1,0 +1,115 @@
+// 로컬 통합 테스트: `npm run dev` 와 `node test/mock-anthropic.mjs` 를 띄운 상태에서 실행한다.
+import fs from 'node:fs';
+const BASE = process.env.BASE || 'http://127.0.0.1:8787';
+const LOG = process.env.MOCK_LOG || '/tmp/mock-requests.jsonl';
+const USER = encodeURIComponent('테스터');
+const H = { 'x-user-name': USER };
+let fail = 0;
+const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) fail++; };
+const mockReqs = () => fs.readFileSync(LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+async function chat(body) {
+  const res = await fetch(BASE + '/api/chat', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) return { status: res.status, json: await res.json() };
+  const text = await res.text();
+  const events = text.split('\n\n').filter((c) => c.startsWith('data: ')).map((c) => JSON.parse(c.slice(6)));
+  return { status: res.status, events, text: events.filter((e) => e.t === 'text').map((e) => e.d).join(''), done: events.find((e) => e.t === 'done'), err: events.find((e) => e.t === 'error') };
+}
+
+console.log('1) 기본 대화·스트리밍·저장');
+let r = await chat({ message: '안녕, 긴답 부탁', model: 'claude-opus-5-5', effort: 'high' });
+ok(r.status === 200, '200 응답');
+ok(r.events[0].t === 'meta' && r.events[0].conversationId, '첫 이벤트에 대화 id');
+ok(r.events.some((e) => e.t === 'think') && r.events.some((e) => e.t === 'think_start'), '생각 과정이 스트리밍됨');
+ok(r.text.includes('| 항목 | 값 |'), '본문이 스트리밍됨');
+ok(r.done && r.done.cost > 0, `done 이벤트에 비용 (${r.done?.cost?.toFixed(5)})`);
+const conv = r.events[0].conversationId;
+let req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
+ok(req.body.model === 'claude-opus-5-5', '모델 전달');
+ok(req.body.thinking?.type === 'adaptive' && req.body.thinking?.display === 'summarized', '적응형 생각 + 요약 표시');
+ok(req.body.output_config?.effort === 'high', 'effort 전달');
+ok(req.body.cache_control?.type === 'ephemeral', '자동 캐시');
+ok(req.body.fallbacks === 'default' && req.headers.beta.includes('server-side-fallback-2026-07-01'), 'Opus: fallbacks=default + 베타 헤더');
+ok(!('temperature' in req.body) && !req.body.tools, '불필요한 파라미터 없음');
+
+console.log('2) 이어쓰기 — 이전 대화가 그대로 다시 전달되는가');
+r = await chat({ conversationId: conv, message: '두 번째 질문', model: 'claude-sonnet-5-5' });
+req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
+ok(req.body.model === 'claude-sonnet-5-5', '이어쓰기 중 모델 변경 반영');
+ok(req.body.messages.length === 3, `히스토리 3개 메시지 (user, assistant, user) → ${req.body.messages.length}`);
+const asst = req.body.messages[1];
+ok(asst.role === 'assistant' && asst.content.some((b) => b.type === 'thinking' && b.signature === 'sig_mock'), '이전 답변의 thinking 블록이 서명과 함께 그대로 재전송됨');
+
+console.log('3) 목록·조회');
+let list = await (await fetch(BASE + '/api/conversations', { headers: H })).json();
+ok(list.conversations.length === 1 && list.conversations[0].title.startsWith('안녕'), '대화 1개, 제목 자동');
+const got = await (await fetch(`${BASE}/api/conversations/${conv}`, { headers: H })).json();
+ok(got.messages.length === 4 && got.messages[3].meta.cost > 0, '메시지 4개 저장, 메타에 비용');
+const other = await fetch(`${BASE}/api/conversations/${conv}`, { headers: { 'x-user-name': encodeURIComponent('다른사람') } });
+ok(other.status === 404, '다른 사용자는 남의 대화를 못 봄');
+
+console.log('4) 웹 검색');
+r = await chat({ message: '최신 정보 검색해줘', model: 'claude-opus-5-5', webSearch: true });
+req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
+ok(req.body.tools?.[0]?.type === 'web_search_20260209', 'Opus: web_search_20260209');
+ok(r.events.some((e) => e.t === 'status' && e.d.includes('검색')), '검색 상태 이벤트');
+ok(r.done.blocks.some((b) => b.type === 'web_search_tool_result'), '출처 블록 전달');
+ok(r.done.tokens.searches === 1, '검색 횟수 집계');
+r = await chat({ message: '검색해줘', model: 'claude-haiku-5-5', webSearch: true });
+req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
+ok(req.body.tools?.[0]?.type === 'web_search_20250305', 'Haiku: 기본 web_search_20250305');
+ok(!('fallbacks' in req.body) && !(req.headers.beta || '').includes('fallback'), 'Haiku: fallbacks 미사용');
+
+console.log('5) 거절 처리');
+const before = (await (await fetch(BASE + '/api/conversations', { headers: H })).json()).conversations.length;
+r = await chat({ message: '거절테스트', model: 'claude-opus-5-5' });
+ok(r.err && r.err.d.includes('안전 정책'), '거절 안내 메시지');
+const after = (await (await fetch(BASE + '/api/conversations', { headers: H })).json()).conversations.length;
+ok(after === before, '거절된 요청은 대화로 저장되지 않음');
+
+console.log('6) 입력 검증');
+r = await chat({ message: '', attachments: [] }); ok(r.status === 400, '빈 메시지 400');
+r = await chat({ message: 'x', model: 'gpt-4' }); ok(r.status === 400, '없는 모델 400');
+const noName = await fetch(BASE + '/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); ok(noName.status === 401, '이름 없으면 401');
+
+console.log('7) 파일 첨부');
+const pdf = Buffer.from('%PDF-1.4 mock');
+let up = await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H, 'content-type': 'application/pdf', 'x-file-name': encodeURIComponent('제안서.pdf') }, body: pdf });
+let upj = await up.json(); ok(up.status === 200 && upj.fileId?.startsWith('file_mock_') && upj.kind === 'document', 'PDF 업로드 → file_id');
+up = await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H, 'content-type': 'application/zip', 'x-file-name': 'a.zip' }, body: pdf }); ok(up.status === 415, 'zip 거부 415');
+r = await chat({ message: '요약해줘', attachments: [{ name: '제안서.pdf', kind: 'document', fileId: upj.fileId }, { name: '메모.txt', kind: 'text', text: '회의 메모 내용' }], model: 'claude-opus-5-5' });
+req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
+const uc = req.body.messages.at(-1).content;
+ok(uc[0].type === 'document' && uc[0].source.type === 'file' && uc[0].source.file_id === upj.fileId, '문서가 file_id 로 전달');
+ok(uc[1].type === 'text' && uc[1].text.includes('회의 메모 내용') && uc[1].text.includes('<attachment name="메모.txt">'), '텍스트 첨부가 인라인으로 전달');
+const fconv = r.events[0].conversationId;
+const del = await fetch(`${BASE}/api/conversations/${fconv}`, { method: 'DELETE', headers: H });
+ok(del.status === 200, '대화 삭제');
+ok(mockReqs().some((x) => x.method === 'DELETE' && x.path.includes(upj.fileId)), '삭제 시 Anthropic 에 올린 파일도 삭제');
+
+console.log('8) 사용량·예산');
+const usage = await (await fetch(BASE + '/api/usage', { headers: H })).json();
+ok(usage.total > 0 && usage.byUser[0].user === '테스터' && usage.byModel.length >= 3, `사용량 집계 (합계 $${usage.total.toFixed(4)}, 모델 ${usage.byModel.length}종)`);
+
+console.log('9) 게시판');
+const items = [
+  { key: 'k1', group: '제도', org: 'KRDS', board: '새소식', title: 'UI/UX 가이드라인 업데이트 안내', date: '2026-11-20', url: 'https://www.krds.go.kr/a', summary: '25년 8월 업데이트' },
+  { key: 'k2', group: '충북', org: '충청북도', board: '고시/공고', title: '입찰 공고 100%_테스트', date: '2026-12-03', url: 'https://www.chungbuk.go.kr/b' },
+];
+let ing = await fetch(BASE + '/api/ingest', { method: 'POST', headers: { authorization: 'Bearer wrong', 'content-type': 'application/json' }, body: JSON.stringify({ items }) });
+ok(ing.status === 404, '토큰이 틀리면 404');
+ing = await fetch(BASE + '/api/ingest', { method: 'POST', headers: { authorization: 'Bearer ' + (process.env.INGEST_TOKEN || 'test-ingest-token-0123456789abcdef'), 'content-type': 'application/json' }, body: JSON.stringify({ items }) });
+ok(ing.status === 200 && (await ing.json()).upserted === 2, '올리기 성공');
+await fetch(BASE + '/api/ingest', { method: 'POST', headers: { authorization: 'Bearer ' + (process.env.INGEST_TOKEN || 'test-ingest-token-0123456789abcdef'), 'content-type': 'application/json' }, body: JSON.stringify({ items }) });
+let bd = await (await fetch(BASE + '/api/board', { headers: H })).json();
+ok(bd.total === 2 && bd.items[0].key === 'k2', '같은 key 를 다시 올려도 중복 없음, 최신순');
+bd = await (await fetch(BASE + '/api/board?group=' + encodeURIComponent('제도'), { headers: H })).json(); ok(bd.total === 1, '그룹 필터');
+bd = await (await fetch(BASE + '/api/board?q=' + encodeURIComponent('100%_'), { headers: H })).json(); ok(bd.total === 1, '검색어의 % _ 가 와일드카드로 해석되지 않음');
+bd = await (await fetch(BASE + '/api/board?q=' + encodeURIComponent("' OR 1=1 --"), { headers: H })).json(); ok(bd.total === 0, 'SQL 주입 시도 무효');
+
+console.log('10) 화면 파일');
+const html = await fetch(BASE + '/'); ok(html.status === 200 && (html.headers.get('content-security-policy') || '').includes("script-src 'self'"), '메인 페이지 + CSP 헤더');
+ok((await fetch(BASE + '/vendor/marked.umd.js')).status === 200, '번들된 라이브러리 제공');
+
+console.log(fail ? `\n실패 ${fail}건` : '\n전부 통과');
+process.exit(fail ? 1 : 0);

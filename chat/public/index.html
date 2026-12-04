@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>업무 도우미</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="side-top">
+      <div class="brand">업무 도우미</div>
+      <button id="btn-new" class="primary">＋ 새 대화</button>
+    </div>
+    <nav class="tabs">
+      <button data-view="chat" class="tab active">대화</button>
+      <button data-view="board" class="tab">정보 게시판</button>
+    </nav>
+    <div id="conv-list" class="conv-list"></div>
+    <div class="side-bottom">
+      <div id="usage-badge" class="usage-badge" title="이번 기간 사용 추정액"></div>
+      <button id="btn-usage" class="link">사용량 자세히</button>
+      <div class="who"><span id="who"></span> <button id="btn-rename" class="link">이름 변경</button></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <button id="btn-menu" class="menu-btn" aria-label="메뉴">☰</button>
+
+    <section id="view-chat" class="view">
+      <div id="messages" class="messages" aria-live="polite"></div>
+      <div id="empty" class="empty">
+        <h1>무엇을 도와드릴까요?</h1>
+        <p>질문하거나 파일(PDF·이미지·Word·텍스트)을 올려 요약·검토를 맡길 수 있습니다.</p>
+      </div>
+      <form id="composer" class="composer">
+        <div id="chips" class="chips"></div>
+        <textarea id="input" rows="1" placeholder="메시지를 입력하세요" title="Enter 전송 · Shift+Enter 줄바꿈"></textarea>
+        <div class="bar">
+          <button type="button" id="btn-attach" class="icon" title="파일 첨부">📎</button>
+          <input type="file" id="file" multiple hidden>
+          <select id="sel-model" title="모델"></select>
+          <select id="sel-effort" title="생각 깊이">
+            <option value="low">생각 얕게</option>
+            <option value="medium">생각 보통</option>
+            <option value="high" selected>생각 깊게</option>
+            <option value="xhigh">생각 아주 깊게</option>
+          </select>
+          <label class="chk"><input type="checkbox" id="chk-search"> 웹 검색</label>
+          <span class="grow"></span>
+          <button type="submit" id="btn-send" class="primary">전송</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="view-board" class="view" hidden>
+      <div class="board-head">
+        <h2>정보 게시판</h2>
+        <input id="board-q" type="search" placeholder="제목·기관 검색">
+      </div>
+      <div id="board-filter" class="filter"></div>
+      <div id="board-list" class="board-list"></div>
+      <div class="board-foot"><button id="board-more" class="link" hidden>더 보기</button></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="dlg-name"><form method="dialog">
+  <h3>이름을 입력하세요</h3>
+  <p class="muted">대화 목록과 사용량이 이 이름으로 구분됩니다. (최대 20자)</p>
+  <input id="name-input" maxlength="20" autocomplete="off">
+  <div class="row"><button class="primary" value="ok">확인</button></div>
+</form></dialog>
+
+<dialog id="dlg-usage"><form method="dialog">
+  <h3>이번 기간 사용량</h3>
+  <div id="usage-body" class="muted">불러오는 중…</div>
+  <div class="row"><button value="close">닫기</button></div>
+</form></dialog>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/vendor/marked.umd.js"></script>
+<script src="/vendor/purify.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+export interface Env {
+  ASSETS: Fetcher;
+  DB: D1Database;
+  ANTHROPIC_API_KEY: string;
+  ANTHROPIC_BASE_URL?: string; // 테스트용 모의 서버 주소
+  ALLOWED_IPS?: string;
+  INGEST_TOKEN?: string;
+  DEV_ALLOW_ALL?: string; // 로컬 개발 전용. 배포 설정에는 넣지 않는다.
+  DEFAULT_MODEL?: string;
+  ENABLED_MODELS?: string;
+  MONTHLY_BUDGET_USD?: string;
+  BUDGET_RESET_DAY?: string;
+  DAILY_USER_LIMIT_USD?: string;
+  SYSTEM_PROMPT?: string;
+}
+
+export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+
+// ── 허용 IP ───────────────────────────────────────────────────────────────
+function v4ToInt(ip: string): number | null {
+  const p = ip.split('.');
+  if (p.length !== 4) return null;
+  let n = 0;
+  for (const s of p) {
+    if (!/^\d{1,3}$/.test(s) || +s > 255) return null;
+    n = n * 256 + +s;
+  }
+  return n;
+}
+
+export function ipAllowed(ip: string | null, list: string | undefined): boolean {
+  if (!ip || !list) return false; // 목록이 비면 아무도 못 들어온다(닫힌 상태가 기본)
+  const want = ip.trim().toLowerCase();
+  for (const raw of list.split(/[,\s]+/).filter(Boolean)) {
+    const entry = raw.toLowerCase();
+    if (entry === want) return true;
+    const m = entry.match(/^(\d+\.\d+\.\d+\.\d+)\/(\d{1,2})$/);
+    if (m) {
+      const base = v4ToInt(m[1]), cur = v4ToInt(want), bits = +m[2];
+      if (base === null || cur === null || bits > 32) continue;
+      const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+      if (((base & mask) >>> 0) === ((cur & mask) >>> 0)) return true;
+    }
+  }
+  return false;
+}
+
+// ── 예산 기간(한국시간 기준) ─────────────────────────────────────────────
+const KST = 9 * 3600_000;
+
+export function budgetWindowStart(resetDay: number, now = new Date()): string {
+  const day = Math.min(28, Math.max(1, resetDay || 1));
+  const k = new Date(now.getTime() + KST);
+  let y = k.getUTCFullYear(), mo = k.getUTCMonth();
+  if (k.getUTCDate() < day) { mo -= 1; if (mo < 0) { mo = 11; y -= 1; } }
+  return new Date(Date.UTC(y, mo, day) - KST).toISOString();
+}
+
+export function kstDayStart(now = new Date()): string {
+  const k = new Date(now.getTime() + KST);
+  return new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate()) - KST).toISOString();
+}
+
+export function kstDateString(now = new Date()): string {
+  return new Date(now.getTime() + KST).toISOString().slice(0, 10);
+}
+
+export function cleanUser(v: string | null): string | null {
+  if (!v) return null;
+  let s = v;
+  try { s = decodeURIComponent(v); } catch {}
+  s = s.replace(/[\u0000-\u001f\u007f<>"'`\\]/g, '').trim().slice(0, 20);
+  return s || null;
+}

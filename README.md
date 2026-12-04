@@ -12,6 +12,10 @@
 | **B** | 제도·기준 변경 (KRDS, 웹접근성, 전자정부 지침) | 수집 동작 |
 | **C** | 충북혁신도시 공지 변경 감지 | 수집 동작 |
 
+## 채팅 사이트
+
+허용 IP 에서만 열리는 사내 Claude 채팅과 정보 게시판은 [`chat/`](chat/README.md) 에 있다.
+
 ## 사용
 
 ```bash
@@ -46,6 +50,6 @@ node scripts/fetch_boards.mjs --out data/boards.json --state data/seen.json
 
 ## 다음
 
+- 수집 결과를 채팅 사이트 게시판으로 올리기 (`scripts/push_board.mjs`)
 - 선별·요약 단계 (Claude API)
-- 메일 발송
-- 정기 실행
+- 정기 실행(국내 PC)

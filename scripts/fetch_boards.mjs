@@ -3,7 +3,7 @@
 // RSS 가 없는 공공 사이트를 브라우저로 렌더링해 목록을 읽고, 지난 실행과 비교해 '새 글'만 뽑는다.
 // 전자정부 표준 게시판처럼 글 링크가 href="#" + onclick 인 곳도 처리한다.
 //
-// 사용: node scripts/fetch_boards.mjs [--out data/boards.json] [--state data/seen.json] [--only id,id] [--baseline]
+// 사용: node scripts/fetch_boards.mjs [--out data/boards.json] [--state data/seen.json] [--only id,id] [--baseline] [--emit-all]
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -23,6 +23,7 @@ const OUT = getArg('--out', 'data/boards.json');
 const STATE = getArg('--state', 'data/seen.json');
 const ONLY = (getArg('--only', '') || '').split(',').filter(Boolean);
 const BASELINE = args.includes('--baseline');
+const EMIT_ALL = args.includes('--emit-all'); // 새 글이 아니어도 지금 목록 전부를 결과에 넣는다(게시판 첫 채우기용)
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const cfg = JSON.parse(fs.readFileSync(new URL('./boards.json', import.meta.url), 'utf8'));
@@ -98,7 +99,9 @@ for (const b of boards) {
   const prev = new Set(seen[b.id] || []);
   const firstRun = !seen[b.id];
   const added = items.filter((it) => !prev.has(keyOf(it)));
-  if (!firstRun && !BASELINE) for (const it of added) fresh.push({ key: keyOf(it), title: it.title, date: it.date, url: it.url || b.url, group: b.group, org: b.org, board: b.title });
+  const out = (it) => ({ key: keyOf(it), title: it.title, date: it.date, url: it.url || b.url, group: b.group, org: b.org, board: b.title });
+  if (EMIT_ALL) for (const it of items) fresh.push(out(it));
+  else if (!firstRun && !BASELINE) for (const it of added) fresh.push(out(it));
   seen[b.id] = items.map(keyOf).slice(0, 300);
 
   report.push({ id: b.id, org: b.org, board: b.title, status, 수집: items.length, 신규: firstRun || BASELINE ? '(기준선)' : added.length, ms: Date.now() - t0, error });

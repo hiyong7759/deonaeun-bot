@@ -1,0 +1,29 @@
+name = "deonaeun-chat"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 모든 요청이 먼저 Worker 를 거치게 한다(허용 IP 검사를 정적 파일에도 적용하려고).
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "deonaeun-chat"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"   # npx wrangler d1 create deonaeun-chat 결과의 id
+migrations_dir = "migrations"
+
+# 비밀이 아닌 설정. 바꾸려면 여기를 고치고 다시 배포하거나, 대시보드에서 같은 이름의 변수를 쓴다.
+[vars]
+DEFAULT_MODEL = "claude-opus-5-5"
+ENABLED_MODELS = ""          # 비우면 전부. 예: "claude-opus-5-5,claude-sonnet-5-5"
+MONTHLY_BUDGET_USD = "80"    # 이 금액(추정치)에 닿으면 새 요청을 막는다
+BUDGET_RESET_DAY = "1"       # 크레딧이 초기화되는 날(1~28, 한국시간)
+DAILY_USER_LIMIT_USD = "0"   # 1인 하루 상한. 0 이면 제한 없음
+
+# 비밀(코드·저장소에 두지 않는다). `npx wrangler secret put <이름>` 또는 대시보드에서 입력:
+#   ANTHROPIC_API_KEY   Anthropic 콘솔 API 키
+#   ALLOWED_IPS         허용할 공인 IP, 쉼표로 구분 (예: 203.0.113.5,198.51.100.0/24)
+#   INGEST_TOKEN        게시판 자료 올리기용 토큰(길고 무작위로)
