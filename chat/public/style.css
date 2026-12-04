@@ -298,3 +298,19 @@ dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #menu-model{min-width:260px}#menu-model .seg{margin:4px 8px 8px}
 .tag{cursor:pointer;border:1px solid transparent}.tag.off{color:var(--muted);background:var(--bg);border-color:var(--line2)}
 #main.dragging{outline:0}
+
+/* 신고 대화창 */
+.rp-chat{display:flex;flex-direction:column;gap:8px;max-height:36vh;overflow:auto;margin:10px 0 8px}
+.rp-msg{max-width:88%;padding:9px 13px;border-radius:14px;font-size:14.5px;line-height:1.55;white-space:pre-wrap}
+.rp-msg.ai{background:var(--bg);align-self:flex-start}
+.rp-msg.user{background:var(--user);align-self:flex-end}
+.rp-card{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin:6px 0;background:var(--bg)}
+.rp-card .ttl{font-weight:600;margin-top:6px}
+.rp-input{display:flex;gap:8px;align-items:flex-end;margin-top:8px}
+.rp-input textarea{margin:0;flex:1}
+.rp-input .send{width:36px;height:36px;flex:none}
+dialog.wide{overflow:hidden}
+.rp-dlg{display:flex;flex-direction:column;height:min(88vh,700px)}
+.rp-dlg .rp-chat{flex:1;min-height:80px;max-height:none}
+.rp-dlg .rp-card{flex:none;max-height:34%;overflow:auto}
+.rp-dlg .chk,.rp-dlg .rp-input,.rp-dlg .row{flex:none}

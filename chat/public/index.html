@@ -146,23 +146,17 @@
 </dialog>
 
 <dialog id="dlg-report" class="wide">
-  <form id="rp-form" method="dialog">
-    <h3>오류 신고</h3>
-    <p class="muted">무슨 일이 있었는지 편하게 적고 “AI로 정리”를 누르면 신고서 형태로 정리해 줍니다. 고친 뒤 제출하세요.</p>
-    <textarea id="rp-text" rows="3" maxlength="3000" placeholder="예: 파일을 올렸는데 답변이 안 나오고 빙글빙글만 돌았어요"></textarea>
-    <label class="chk"><input type="checkbox" id="rp-ctx" checked>지금 보고 있는 대화의 최근 내용도 신고서에 포함</label>
-    <div class="row left"><button type="button" class="btn" id="rp-ai">AI로 정리</button><span id="rp-msg" class="muted"></span></div>
-    <div class="rp-fields">
-      <input id="rp-title" maxlength="120" placeholder="제목">
-      <div class="two">
-        <select id="rp-cat"><option value="bug">오류·오작동</option><option value="quality">답변 품질</option><option value="feature">기능 요청</option><option value="other">기타</option></select>
-        <select id="rp-sev"><option value="low">심각도 낮음</option><option value="medium" selected>심각도 보통</option><option value="high">심각도 높음</option></select>
-      </div>
-      <textarea id="rp-body" rows="6" maxlength="4000" placeholder="정리된 내용 (직접 써도 됩니다)"></textarea>
-      <textarea id="rp-sug" rows="2" maxlength="200" placeholder="(선택) 앞으로 AI가 따를 지침 — 답변 품질 신고일 때 AI가 제안합니다"></textarea>
-    </div>
-    <div class="row"><button type="button" class="btn" id="rp-cancel">취소</button><button class="btn primary" id="rp-submit">제출</button></div>
-  </form>
+  <div class="rp-dlg">
+    <h3>오류·개선 신고</h3>
+    <div id="rp-chat" class="rp-chat" aria-live="polite"></div>
+    <div id="rp-card" class="rp-card" hidden></div>
+    <label class="chk"><input type="checkbox" id="rp-ctx" checked>지금 보고 있는 대화의 최근 내용도 함께 전달</label>
+    <form id="rp-form" class="rp-input">
+      <textarea id="rp-text" rows="2" maxlength="3000" placeholder="무슨 일이 있었는지 편하게 말씀해 주세요. (Enter 전송)"></textarea>
+      <button class="send" id="rp-send" title="전송"><svg class="i"><use href="#i-send"/></svg></button>
+    </form>
+    <div class="row"><button type="button" class="btn" id="rp-cancel">닫기</button><button type="button" class="btn primary" id="rp-submit" disabled>이대로 제출</button></div>
+  </div>
 </dialog>
 
 <dialog id="dlg-usage"><form method="dialog">

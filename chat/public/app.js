@@ -427,34 +427,44 @@ const CAT = { bug: '오류', quality: '답변 품질', feature: '기능 요청',
 const SEV = { low: '낮음', medium: '보통', high: '높음' };
 const ST = { open: '접수', doing: '처리 중', done: '해결', wontfix: '보류' };
 const clientInfo = () => `${navigator.userAgent.slice(0, 160)} / 화면 ${innerWidth}x${innerHeight} / 모델 ${modelLabel(state.model)} / 생각 ${state.effort} / 웹검색 ${state.search ? '켬' : '끔'}`;
+const rp = { turns: [], draft: null, busy: false };
+function rpSay(role, text) {
+  const d = document.createElement('div'); d.className = 'rp-msg ' + role; d.textContent = text;
+  $('#rp-chat').appendChild(d); $('#rp-chat').scrollTop = 1e9;
+}
+function rpCard() {
+  const d = rp.draft, el = $('#rp-card'); el.hidden = !d; $('#rp-submit').disabled = !d || rp.busy;
+  if (!d) return;
+  el.innerHTML = `<div class="top"><span class="badge ${d.severity}">${CAT[d.category]} · ${SEV[d.severity]}</span></div><div class="ttl">${esc(d.title)}</div><div class="rp-body">${esc(d.body)}</div>${d.suggestion ? `<div class="rp-sug">제안 지침: ${esc(d.suggestion)}</div>` : ''}`;
+}
 function openReport() {
-  for (const id of ['#rp-text', '#rp-title', '#rp-body', '#rp-sug']) $(id).value = '';
-  $('#rp-cat').value = 'bug'; $('#rp-sev').value = 'medium'; $('#rp-msg').textContent = '';
-  $('#rp-ctx').checked = !!state.conv; $('#rp-ctx').disabled = !state.conv;
+  rp.turns = []; rp.draft = null; rp.busy = false; $('#rp-chat').innerHTML = ''; rpCard();
+  rpSay('ai', '어떤 문제가 있었나요? 편하게 말씀해 주시면 신고서로 정리해 드릴게요. 정리된 내용이 마음에 안 들면 "심각도 높음으로", "제목 바꿔줘"처럼 말씀하세요.');
+  $('#rp-ctx').checked = !!state.conv; $('#rp-ctx').disabled = !state.conv; $('#rp-text').value = '';
   $('#dlg-report').showModal(); $('#rp-text').focus();
 }
-async function aiDraft() {
-  const text = $('#rp-text').value.trim(); const btn = $('#rp-ai');
-  if (text.length < 5) return toast('어떤 문제인지 한두 문장 먼저 적어 주세요.');
-  btn.disabled = true; $('#rp-msg').textContent = 'AI가 정리하는 중…';
+async function rpSend() {
+  const t = $('#rp-text').value.trim(); if (!t || rp.busy) return;
+  $('#rp-text').value = ''; rpSay('user', t); rp.turns.push({ role: 'user', text: t });
+  rp.busy = true; $('#rp-send').disabled = true; rpCard();
+  const wait = document.createElement('div'); wait.className = 'rp-msg ai muted'; wait.textContent = '정리하는 중…'; $('#rp-chat').appendChild(wait);
   try {
-    const d = await api('/api/report/draft', { method: 'POST', json: { text, includeContext: $('#rp-ctx').checked, conversationId: state.conv, clientInfo: clientInfo() } });
-    $('#rp-title').value = d.title; $('#rp-cat').value = d.category; $('#rp-sev').value = d.severity; $('#rp-body').value = d.body; $('#rp-sug').value = d.suggestion || '';
-    $('#rp-msg').textContent = '정리됐습니다. 내용을 확인하고 제출하세요.'; refreshSpent();
-  } catch (e) {
-    $('#rp-msg').textContent = e.message;
-    if (!$('#rp-body').value) { $('#rp-body').value = text; $('#rp-title').value = text.slice(0, 40); }
-  }
-  btn.disabled = false;
+    const d = await api('/api/report/draft', { method: 'POST', json: { messages: rp.turns, draft: rp.draft, includeContext: $('#rp-ctx').checked, conversationId: state.conv, clientInfo: clientInfo() } });
+    wait.remove();
+    if (d.ask) { rpSay('ai', d.ask); rp.turns.push({ role: 'ai', text: d.ask, ask: true }); }
+    else { rp.draft = d.draft; rpSay('ai', d.reply); rp.turns.push({ role: 'ai', text: `(신고서 작성: ${d.draft.title})` }); }
+    refreshSpent();
+  } catch (e) { wait.remove(); rpSay('ai', '⚠ ' + e.message); }
+  rp.busy = false; $('#rp-send').disabled = false; rpCard(); $('#rp-text').focus();
 }
 async function submitReport() {
-  const title = $('#rp-title').value.trim(), body = $('#rp-body').value.trim() || $('#rp-text').value.trim();
-  if (!title || !body) return toast('AI로 정리하거나 제목과 내용을 직접 적어 주세요.');
+  const d = rp.draft; if (!d || rp.busy) return;
+  $('#rp-submit').disabled = true;
   try {
-    await api('/api/reports', { method: 'POST', json: { title, body, category: $('#rp-cat').value, severity: $('#rp-sev').value, suggestion: $('#rp-sug').value.trim(), includeContext: $('#rp-ctx').checked, conversationId: state.conv, model: state.model, clientInfo: clientInfo() } });
+    await api('/api/reports', { method: 'POST', json: { ...d, includeContext: $('#rp-ctx').checked, conversationId: state.conv, model: state.model, clientInfo: clientInfo() } });
     $('#dlg-report').close(); toast('신고가 접수되었습니다. 감사합니다.'); refreshReportCount();
     if (!$('#view-reports').hidden) loadReports();
-  } catch (e) { toast(e.message, 5000); }
+  } catch (e) { toast(e.message, 5000); $('#rp-submit').disabled = false; }
 }
 async function refreshReportCount() {
   try {
@@ -522,9 +532,10 @@ function bind() {
   $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
   $('#nav-reports').onclick = () => showView('reports');
   $('#rp-new').onclick = () => openReport();
-  $('#rp-ai').onclick = aiDraft;
   $('#rp-cancel').onclick = () => $('#dlg-report').close();
-  $('#rp-form').onsubmit = (e) => { e.preventDefault(); submitReport(); };
+  $('#rp-form').onsubmit = (e) => { e.preventDefault(); rpSend(); };
+  $('#rp-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); rpSend(); } });
+  $('#rp-submit').onclick = submitReport;
 
   $('#composer').onsubmit = (e) => { e.preventDefault(); send(); };
   const inp = $('#input');

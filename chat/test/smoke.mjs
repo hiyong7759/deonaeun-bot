@@ -128,9 +128,15 @@ for (let i = 0; i < 5; i++) l = await fetch(BASE + '/api/login', { method: 'POST
 ok(l.status === 401, '5번째 실패 응답');
 l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '최혜준', password: 'choi-1234' }) }); ok(l.status === 429, '연속 실패 뒤 맞는 비밀번호도 잠금');
 
-let d = await (await fetch(BASE + '/api/report/draft', { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ text: '파일 올렸는데 답이 없어요', includeContext: true, conversationId: conv, clientInfo: 'UA test' }) })).json();
-ok(d.title && d.category === 'bug' && d.severity === 'high' && d.body.includes('증상') && d.cost > 0, 'AI 신고 정리');
+const draftReq = (messages, draft) => fetch(BASE + '/api/report/draft', { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ messages, draft, includeContext: true, conversationId: conv, clientInfo: 'UA test' }) }).then((r) => r.json());
+let d = await draftReq([{ role: 'user', text: '파일 올렸는데 답이 없어요 품질도 이상' }]);
+ok(d.draft?.title && d.draft.category === 'quality' && d.draft.severity === 'medium' && d.draft.body.includes('증상') && d.cost > 0 && d.reply, 'AI 신고 정리(대화형)');
 ok(mockReqs().some((q) => q.body?.model === 'claude-haiku-5-5' && JSON.stringify(q.body.messages).includes('최근 대화')), '정리 요청에 대화 일부가 포함됨');
+let a1 = await draftReq([{ role: 'user', text: '모호한 불만' }]); ok(a1.ask && !a1.draft, '내용이 모호하면 한 번 되묻기');
+let a2 = await draftReq([{ role: 'user', text: '모호한 불만' }, { role: 'ai', text: a1.ask, ask: true }, { role: 'user', text: '채팅 화면에서요' }]); ok(a2.draft && !a2.ask, '답한 뒤에는 바로 신고서 작성');
+let a3 = await draftReq([{ role: 'user', text: '파일 문제' }, { role: 'ai', text: '(신고서 작성)' }, { role: 'user', text: '심각도 높음으로 바꿔줘' }], a2.draft); ok(a3.draft?.severity === 'high', '말로 수정 요청 반영');
+ok((await draftReq([{ role: 'user', text: '' }])).error, '빈 입력 거절');
+d = d.draft;
 let sub = await fetch(BASE + '/api/reports', { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ title: d.title, body: d.body, category: 'quality', severity: 'low', suggestion: '표는 꼭 필요할 때만 사용한다.', clientInfo: 'UA test' }) });
 const sid = (await sub.json()).id; ok(sub.status === 200 && sid > 0, '신고 제출');
 let rl = await (await fetch(BASE + '/api/reports', { headers: H })).json(); ok(rl.reports.length === 1 && rl.reports[0].status === 'open' && rl.reports[0].user === '테스터', '신고 목록');
