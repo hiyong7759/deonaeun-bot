@@ -7,3 +7,7 @@ const files = [
 ];
 fs.mkdirSync('public/vendor', { recursive: true });
 for (const [from, to] of files) { fs.copyFileSync(from, to); console.log('copied', to); }
+
+// highlight.js 는 브라우저용 단일 파일이 없어 esbuild 로 묶는다.
+import { execSync } from 'node:child_process';
+execSync('npx esbuild scripts/hl-entry.js --bundle --minify --format=iife --outfile=public/vendor/highlight.min.js', { stdio: 'inherit' });

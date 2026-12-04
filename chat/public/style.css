@@ -242,3 +242,22 @@ table.u td:last-child,table.u th:last-child{text-align:right}
   .avatar-ai{display:none}
   .board-wrap{padding:8px 14px 24px}
 }
+
+/* 코드 문법 색 */
+.hljs-comment,.hljs-quote{color:#8a8578;font-style:italic}
+.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-doctag{color:#b4412f}
+.hljs-string,.hljs-regexp,.hljs-addition{color:#2f7a4d}
+.hljs-number,.hljs-symbol,.hljs-bullet,.hljs-attr,.hljs-variable,.hljs-template-variable{color:#a15c07}
+.hljs-title,.hljs-section,.hljs-selector-id,.hljs-selector-class{color:#2d5fa8}
+.hljs-built_in,.hljs-type,.hljs-class .hljs-title,.hljs-name,.hljs-tag{color:#7a3e9d}
+.hljs-meta,.hljs-deletion{color:#c0392b}
+.hljs-emphasis{font-style:italic}.hljs-strong{font-weight:700}
+@media (prefers-color-scheme:dark){
+.hljs-comment,.hljs-quote{color:#8f8b80}
+.hljs-keyword,.hljs-selector-tag,.hljs-literal,.hljs-doctag{color:#ff8a76}
+.hljs-string,.hljs-regexp,.hljs-addition{color:#8fd19e}
+.hljs-number,.hljs-symbol,.hljs-bullet,.hljs-attr,.hljs-variable,.hljs-template-variable{color:#f0b866}
+.hljs-title,.hljs-section,.hljs-selector-id,.hljs-selector-class{color:#8fb8f0}
+.hljs-built_in,.hljs-type,.hljs-class .hljs-title,.hljs-name,.hljs-tag{color:#d3a6ee}
+.hljs-meta,.hljs-deletion{color:#ff9a8c}
+}

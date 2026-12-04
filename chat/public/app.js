@@ -48,6 +48,7 @@ function renderMd(el, text) {
     const b = document.createElement('button'); b.type = 'button'; b.dataset.label = '1'; b.innerHTML = ic('copy', 'sm') + '복사';
     b.onclick = () => copyText(code ? code.innerText : pre.innerText, b);
     head.appendChild(b);
+    if (code && window.hljs) { try { const l = window.hljs.getLanguage(lang) ? lang : null; code.innerHTML = (l ? window.hljs.highlight(code.textContent, { language: l }) : window.hljs.highlightAuto(code.textContent)).value; } catch {} }
     pre.replaceWith(box); box.append(head, pre);
   });
 }
