@@ -6,84 +6,134 @@ const store = {
   get: (k, d = '') => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
-const state = { user: '', models: [], me: null, conv: null, convs: [], busy: false, atts: [], board: { group: '', org: '', q: '', offset: 0, total: 0 } };
+const state = { user: '', models: [], me: null, conv: null, convs: [], busy: false, atts: [], model: '', effort: 'high', search: false, board: { group: '', org: '', q: '', offset: 0, total: 0 } };
+const EFFORT_LABEL = { low: '얕게', medium: '보통', high: '깊게', xhigh: '최대' };
 
 // ── 공통 ──────────────────────────────────────────────────────────────────
+const ic = (n, c = '') => `<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const usd = (n) => (n < 0.01 && n > 0 ? '<$0.01' : '$' + (n || 0).toFixed(n >= 10 ? 1 : 2));
+const modelLabel = (id) => state.models.find((m) => m.id === id)?.label || id;
 function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
 }
-function headers(extra = {}) { return { 'X-User-Name': encodeURIComponent(state.user), ...extra }; }
+const headers = (extra = {}) => ({ 'X-User-Name': encodeURIComponent(state.user), ...extra });
 async function api(path, { method = 'GET', json } = {}) {
   const res = await fetch(path, { method, headers: headers(json ? { 'content-type': 'application/json' } : {}), body: json ? JSON.stringify(json) : undefined });
   let data = null; try { data = await res.json(); } catch {}
   if (!res.ok) throw new Error(data?.error || `요청 실패(${res.status})`);
   return data;
 }
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const usd = (n) => (n < 0.01 && n > 0 ? '<$0.01' : '$' + (n || 0).toFixed(n >= 10 ? 1 : 2));
-const modelLabel = (id) => state.models.find((m) => m.id === id)?.label || id;
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) { const o = btn.innerHTML; btn.innerHTML = ic('check', 'sm') + (btn.dataset.label ? '복사됨' : ''); setTimeout(() => (btn.innerHTML = o), 1300); }
+  } catch { toast('복사하지 못했습니다'); }
+}
 
 // ── 마크다운 ──────────────────────────────────────────────────────────────
-marked.setOptions({ gfm: true, breaks: true });
+marked.setOptions({ gfm: true, breaks: false });
 DOMPurify.addHook('afterSanitizeAttributes', (n) => {
   if (n.tagName === 'A') { n.setAttribute('target', '_blank'); n.setAttribute('rel', 'noopener noreferrer'); }
 });
 function renderMd(el, text) {
   el.innerHTML = DOMPurify.sanitize(marked.parse(text || ''));
   $$('pre', el).forEach((pre) => {
-    if ($('.copy', pre)) return;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'copy'; b.textContent = '복사';
-    b.onclick = async () => { try { await navigator.clipboard.writeText(pre.querySelector('code')?.innerText ?? pre.innerText); b.textContent = '복사됨'; setTimeout(() => (b.textContent = '복사'), 1200); } catch { toast('복사하지 못했습니다'); } };
-    pre.appendChild(b);
+    const code = pre.querySelector('code');
+    const lang = ((code?.className || '').match(/language-([\w+#-]+)/) || [])[1] || '';
+    const box = document.createElement('div'); box.className = 'code-block';
+    const head = document.createElement('div'); head.className = 'code-head';
+    head.innerHTML = `<span>${esc(lang || '코드')}</span>`;
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.label = '1'; b.innerHTML = ic('copy', 'sm') + '복사';
+    b.onclick = () => copyText(code ? code.innerText : pre.innerText, b);
+    head.appendChild(b);
+    pre.replaceWith(box); box.append(head, pre);
   });
 }
 
-// ── 화면 전환 ─────────────────────────────────────────────────────────────
+// ── 화면 상태 ─────────────────────────────────────────────────────────────
+const isNarrow = () => matchMedia('(max-width: 820px)').matches;
+function toggleSide(open) {
+  if (isNarrow()) { document.body.classList.toggle('nav-open', open); $('#scrim').hidden = !open; }
+  else { document.body.classList.toggle('collapsed', !open); store.set('collapsed', open ? '' : '1'); }
+}
 function showView(v) {
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === v));
   $('#view-chat').hidden = v !== 'chat';
   $('#view-board').hidden = v !== 'board';
-  $('#conv-list').hidden = v !== 'chat';
-  if (v === 'board') loadBoard(true);
-  $('#side').classList.remove('open');
+  $('#nav-board').classList.toggle('active', v === 'board');
+  $('#nav-chats').classList.toggle('active', v === 'chat');
+  if (v === 'board') { $('#topic').textContent = '정보 게시판'; loadBoard(true); }
+  else $('#topic').textContent = state.conv ? (state.convs.find((c) => c.id === state.conv)?.title || '') : '';
+  if (isNarrow()) toggleSide(false);
+}
+function setHome(home) { $('#view-chat').classList.toggle('is-home', home); }
+function greeting() {
+  const h = new Date().getHours();
+  const g = h < 5 ? '늦은 시간이네요' : h < 11 ? '좋은 아침이에요' : h < 17 ? '좋은 오후예요' : '좋은 저녁이에요';
+  return `${g}, ${state.user}님`;
 }
 
-// ── 이름 ──────────────────────────────────────────────────────────────────
+// ── 팝오버 메뉴 ───────────────────────────────────────────────────────────
+const MENUS = ['#menu-plus', '#menu-model', '#menu-user'];
+function closeMenus(except) { MENUS.forEach((m) => { if (m !== except) $(m).hidden = true; }); }
+function toggleMenu(sel) { const m = $(sel); const was = m.hidden; closeMenus(); m.hidden = !was; }
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.menu') && !e.target.closest('#btn-plus,#btn-model,#btn-user')) closeMenus();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+
+function renderModelMenu() {
+  const box = $('#menu-model'); box.innerHTML = '';
+  for (const m of state.models) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'model-item' + (m.id === state.model ? ' on' : '');
+    b.innerHTML = `<span class="mt"><div class="mn">${esc(m.label)}</div><div class="md2">${esc(m.desc)}</div></span><span class="ck">${ic('check')}</span>`;
+    b.onclick = () => { state.model = m.id; store.set('model', m.id); renderModelMenu(); closeMenus(); };
+    box.appendChild(b);
+  }
+  $('#model-label').textContent = modelLabel(state.model);
+}
+function renderEffort() {
+  const box = $('#effort-list'); box.innerHTML = '';
+  for (const e of state.me?.efforts || ['low', 'medium', 'high', 'xhigh']) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = EFFORT_LABEL[e] || e; b.className = e === state.effort ? 'on' : '';
+    b.onclick = () => { state.effort = e; store.set('effort', e); renderEffort(); };
+    box.appendChild(b);
+  }
+}
+function renderSearch() {
+  $('#sw-search').classList.toggle('on', state.search); $('#tag-search').hidden = !state.search; store.set('search', state.search ? '1' : '');
+}
+
+// ── 이름·메타·사용량 ──────────────────────────────────────────────────────
 function askName() {
   return new Promise((resolve) => {
-    const dlg = $('#dlg-name'), inp = $('#name-input');
-    inp.value = state.user;
+    const dlg = $('#dlg-name'), inp = $('#name-input'); inp.value = state.user;
     dlg.addEventListener('close', function once() {
       dlg.removeEventListener('close', once);
-      const v = inp.value.trim().slice(0, 20);
-      if (!v) return resolve(askName());
-      resolve(v);
+      const v = inp.value.trim().slice(0, 20); v ? resolve(v) : resolve(askName());
     });
     dlg.showModal(); inp.focus();
   });
 }
-async function setUser(name) {
-  state.user = name; store.set('name', name); $('#who').textContent = name;
+function setUser(name) {
+  state.user = name; store.set('name', name);
+  $('#who').textContent = name; $('#avatar').textContent = [...name][0] || '?'; $('#greet').textContent = greeting();
 }
-
-// ── 메타·사용량 ───────────────────────────────────────────────────────────
 async function loadMe() {
   const me = await api('/api/me'); state.me = me; state.models = me.models;
-  const sel = $('#sel-model');
   const want = store.get('model', me.defaultModel);
-  sel.innerHTML = me.models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)} — ${esc(m.desc)}</option>`).join('');
-  sel.value = me.models.some((m) => m.id === want) ? want : me.defaultModel;
-  renderBadge();
+  state.model = me.models.some((m) => m.id === want) ? want : me.defaultModel;
+  const e = store.get('effort', 'high'); state.effort = (me.efforts || []).includes(e) ? e : 'high';
+  state.search = !!store.get('search');
+  renderModelMenu(); renderEffort(); renderSearch(); renderBadge();
 }
 function renderBadge() {
-  const m = state.me; if (!m) return;
-  const b = $('#usage-badge');
+  const m = state.me; if (!m) return; const b = $('#usage-badge');
   b.textContent = m.budget ? `이번 기간 ${usd(m.spent)} / $${m.budget}` : `이번 기간 ${usd(m.spent)}`;
   b.classList.toggle('warn', m.budget > 0 && m.spent >= m.budget * 0.8);
 }
 async function refreshSpent() { try { const me = await api('/api/me'); state.me.spent = me.spent; renderBadge(); } catch {} }
-
 async function showUsage() {
   const dlg = $('#dlg-usage'), body = $('#usage-body'); body.textContent = '불러오는 중…'; dlg.showModal();
   try {
@@ -97,16 +147,24 @@ async function showUsage() {
 }
 
 // ── 대화 목록 ─────────────────────────────────────────────────────────────
-async function loadConvs() {
-  const d = await api('/api/conversations'); state.convs = d.conversations; renderConvs();
+async function loadConvs() { const d = await api('/api/conversations'); state.convs = d.conversations; renderConvs(); }
+function dayGroup(iso) {
+  const d = new Date(iso), n = new Date(); const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(n) - day(d)) / 86400000);
+  return diff <= 0 ? '오늘' : diff === 1 ? '어제' : diff <= 7 ? '지난 7일' : diff <= 30 ? '지난 30일' : '이전';
 }
 function renderConvs() {
   const box = $('#conv-list'); box.innerHTML = '';
-  if (!state.convs.length) { box.innerHTML = '<div class="muted" style="padding:10px">대화가 아직 없습니다.</div>'; return; }
-  for (const c of state.convs) {
+  const q = $('#conv-q').value.trim().toLowerCase();
+  const list = state.convs.filter((c) => !q || c.title.toLowerCase().includes(q));
+  if (!list.length) { box.innerHTML = `<div class="conv-empty">${q ? '검색 결과가 없습니다.' : '대화가 아직 없습니다.'}</div>`; return; }
+  let last = '';
+  for (const c of list) {
+    const g = dayGroup(c.updated_at);
+    if (g !== last) { const h = document.createElement('div'); h.className = 'conv-group'; h.textContent = g; box.appendChild(h); last = g; }
     const row = document.createElement('div'); row.className = 'conv' + (state.conv === c.id ? ' active' : '');
-    row.innerHTML = `<span class="t">${esc(c.title)}</span><button class="x" title="삭제">✕</button>`;
-    row.onclick = () => { openConv(c.id); $('#side').classList.remove('open'); };
+    row.innerHTML = `<span class="t">${esc(c.title)}</span><button class="x" title="삭제">${ic('trash', 'sm')}</button>`;
+    row.onclick = () => openConv(c.id);
     $('.x', row).onclick = async (e) => {
       e.stopPropagation();
       if (!confirm(`'${c.title}' 대화를 삭제할까요?`)) return;
@@ -116,99 +174,99 @@ function renderConvs() {
   }
 }
 function newChat() {
-  state.conv = null; $('#messages').innerHTML = ''; $('#empty').hidden = false; renderConvs(); showView('chat'); $('#input').focus();
+  if (state.busy) return toast('답변이 끝난 뒤에 시작하세요.');
+  state.conv = null; $('#thread').innerHTML = ''; setHome(true); $('#greet').textContent = greeting();
+  renderConvs(); showView('chat'); $('#input').focus();
 }
 async function openConv(id) {
   if (state.busy) return toast('답변이 끝난 뒤에 이동하세요.');
   try {
     const d = await api('/api/conversations/' + id);
-    state.conv = id; renderConvs(); showView('chat');
-    const box = $('#messages'); box.innerHTML = ''; $('#empty').hidden = true;
-    for (const m of d.messages) {
-      if (m.role === 'user') addUser(m.meta?.text ?? '', m.meta?.attachments || []);
-      else addAssistantStatic(m.content, m.meta);
-    }
+    state.conv = id; setHome(false); renderConvs(); showView('chat');
+    $('#topic').textContent = d.conversation.title;
+    const t = $('#thread'); t.innerHTML = '';
+    for (const m of d.messages) m.role === 'user' ? addUser(m.meta?.text ?? '', m.meta?.attachments || []) : addAssistantStatic(m.content, m.meta);
     scrollDown(true);
   } catch (e) { toast(e.message); }
 }
 
 // ── 메시지 그리기 ─────────────────────────────────────────────────────────
-function scrollDown(force) {
-  const b = $('#messages'); if (force || b.scrollHeight - b.scrollTop - b.clientHeight < 160) b.scrollTop = b.scrollHeight;
-}
+function scrollDown(force) { const b = $('#messages'); if (force || b.scrollHeight - b.scrollTop - b.clientHeight < 180) b.scrollTop = b.scrollHeight; }
+const fileCard = (name) => `<span class="file-card"><span class="fi">${ic('file', 'sm')}</span><span class="fn">${esc(name)}</span></span>`;
 function addUser(text, atts) {
-  $('#empty').hidden = true;
+  setHome(false);
   const d = document.createElement('div'); d.className = 'msg user';
-  d.innerHTML = (atts.length ? `<div class="att">${atts.map((a) => `<span class="pill">📎 ${esc(a.name)}</span>`).join('')}</div>` : '') + `<div class="bubble">${esc(text)}</div>`;
-  $('#messages').appendChild(d); scrollDown(true);
+  d.innerHTML = (atts.length ? `<div class="att">${atts.map((a) => fileCard(a.name)).join('')}</div>` : '') + `<div class="bubble">${esc(text)}</div>`;
+  $('#thread').appendChild(d); scrollDown(true);
 }
 function sourcesOf(blocks) {
   const seen = new Set(), out = [];
   for (const b of blocks || []) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) if (r.url && !seen.has(r.url)) { seen.add(r.url); out.push({ title: r.title || r.url, url: r.url }); }
   return out;
 }
-function queriesOf(blocks) { return (blocks || []).filter((b) => b.type === 'server_tool_use' && b.input?.query).map((b) => b.input.query); }
+const queriesOf = (blocks) => (blocks || []).filter((b) => b.type === 'server_tool_use' && b.input?.query).map((b) => b.input.query);
 function metaLine(meta) {
   if (!meta) return '';
-  const t = meta.tokens || {};
-  const parts = [modelLabel(meta.model)];
-  if (meta.fellBack) parts.push('다른 모델로 이어서 답함');
-  parts.push(`입력 ${((t.input || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0)).toLocaleString()} · 출력 ${(t.output || 0).toLocaleString()}`);
-  if (t.searches) parts.push(`검색 ${t.searches}회`);
-  parts.push('약 ' + usd(meta.cost || 0));
-  if (meta.stop === 'max_tokens') parts.push('길이 제한으로 잘림');
-  return parts.join(' · ');
+  const t = meta.tokens || {}; const p = [modelLabel(meta.model)];
+  if (meta.fellBack) p.push('다른 모델로 이어서 답함');
+  p.push(`입력 ${((t.input || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0)).toLocaleString()} · 출력 ${(t.output || 0).toLocaleString()}`);
+  if (t.searches) p.push(`검색 ${t.searches}회`);
+  p.push('약 ' + usd(meta.cost || 0));
+  if (meta.stop === 'max_tokens') p.push('길이 제한으로 잘림');
+  return p.join(' · ');
 }
 function fillSources(el, blocks) {
-  const src = sourcesOf(blocks), qs = queriesOf(blocks);
-  el.innerHTML = '';
-  if (qs.length) el.insertAdjacentHTML('beforeend', `<div class="muted">🔎 ${qs.map(esc).join(' · ')}</div>`);
-  if (src.length) el.insertAdjacentHTML('beforeend', `<div class="muted" style="margin-top:4px">출처</div>` + src.slice(0, 12).map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>`).join(''));
+  const src = sourcesOf(blocks), qs = queriesOf(blocks); el.innerHTML = '';
+  if (!src.length && !qs.length) return;
+  const det = document.createElement('details');
+  det.innerHTML = `<summary class="src-sum">${ic('globe', 'sm')}${qs.length ? esc(qs.join(' · ')) : '웹 검색'}${src.length ? ` · 출처 ${src.length}건` : ''}${ic('right', 'sm')}</summary>
+    <div class="src-list">${src.slice(0, 12).map((s) => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${ic('link', 'sm')}<span>${esc(s.title)}</span></a>`).join('')}</div>`;
+  el.appendChild(det);
 }
 function buildAssistant() {
   const d = document.createElement('div'); d.className = 'msg assistant';
-  d.innerHTML = '<div class="status" hidden></div><details class="think" hidden><summary>생각 과정</summary><div class="tb"></div></details><div class="bubble md"></div><div class="sources"></div><div class="meta"></div>';
-  $('#messages').appendChild(d);
-  return { root: d, status: $('.status', d), think: $('.think', d), tb: $('.tb', d), text: $('.bubble', d), sources: $('.sources', d), meta: $('.meta', d) };
+  d.innerHTML = `${ic('spark', 'avatar-ai')}<div class="col"><div class="status" hidden></div>
+    <details class="think" hidden><summary>${ic('right', 'sm')}생각 과정</summary><div class="tb"></div></details>
+    <div class="bubble md"></div><div class="sources"></div>
+    <div class="act-row" hidden><button type="button" class="icon-btn cp" title="복사">${ic('copy')}</button><span class="meta"></span></div></div>`;
+  $('#thread').appendChild(d);
+  const a = { root: d, avatar: $('.avatar-ai', d), status: $('.status', d), think: $('.think', d), tb: $('.tb', d), text: $('.bubble', d), sources: $('.sources', d), act: $('.act-row', d), meta: $('.meta', d), raw: '' };
+  $('.cp', d).onclick = (e) => copyText(a.raw, e.currentTarget);
+  return a;
 }
 function addAssistantStatic(blocks, meta) {
-  const a = buildAssistant();
+  const a = buildAssistant(); a.avatar.classList.remove('busy');
   const think = blocks.filter((b) => b.type === 'thinking' && b.thinking).map((b) => b.thinking).join('\n\n');
   if (think) { a.think.hidden = false; a.tb.textContent = think; }
-  renderMd(a.text, blocks.filter((b) => b.type === 'text').map((b) => b.text).join(''));
-  fillSources(a.sources, blocks);
-  a.meta.textContent = metaLine(meta);
+  a.raw = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  renderMd(a.text, a.raw); fillSources(a.sources, blocks); a.meta.textContent = metaLine(meta); a.act.hidden = false;
 }
 
 // ── 보내기(스트리밍) ──────────────────────────────────────────────────────
-function setBusy(b) { state.busy = b; $('#btn-send').disabled = b; $('#btn-send').textContent = b ? '답변 중…' : '전송'; }
+function refreshSend() { $('#btn-send').disabled = state.busy || (!$('#input').value.trim() && !state.atts.length); }
+function setBusy(b) { state.busy = b; refreshSend(); }
 
 async function send() {
   if (state.busy) return;
   const input = $('#input'), text = input.value.trim();
   if (state.atts.some((a) => !a.ready)) return toast('파일 올리는 중입니다. 잠시만요.');
-  const atts = state.atts.slice();
-  if (!text && !atts.length) return;
+  const atts = state.atts.slice(); if (!text && !atts.length) return;
 
-  setBusy(true);
-  addUser(text, atts);
+  setBusy(true); addUser(text, atts);
   const saved = { text, atts };
   input.value = ''; autosize(); state.atts = []; renderChips();
   const a = buildAssistant(); a.status.hidden = false; a.status.textContent = '생각하는 중…';
-
   const body = {
     conversationId: state.conv || undefined, message: text,
     attachments: atts.map((x) => ({ name: x.name, kind: x.kind, text: x.text, fileId: x.fileId })),
-    model: $('#sel-model').value, effort: $('#sel-effort').value, webSearch: $('#chk-search').checked,
+    model: state.model, effort: state.effort, webSearch: state.search,
   };
-  store.set('model', body.model); store.set('effort', body.effort); store.set('search', body.webSearch ? '1' : '');
-
-  let full = '', raf = 0;
-  const paint = () => { raf = 0; renderMd(a.text, full); scrollDown(); };
+  let raf = 0;
+  const paint = () => { raf = 0; renderMd(a.text, a.raw); scrollDown(); };
   const fail = (msg) => {
-    a.status.hidden = true;
-    a.root.insertAdjacentHTML('beforeend', `<div class="err">⚠ ${esc(msg)}</div>`);
-    if (!full) { input.value = saved.text; state.atts = saved.atts; renderChips(); autosize(); }
+    a.status.hidden = true; a.avatar.classList.remove('busy');
+    a.root.querySelector('.col').insertAdjacentHTML('beforeend', `<div class="err">⚠ ${esc(msg)}</div>`);
+    if (!a.raw) { input.value = saved.text; state.atts = saved.atts; renderChips(); autosize(); refreshSend(); }
   };
   try {
     const res = await fetch('/api/chat', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
@@ -223,24 +281,24 @@ async function send() {
         if (!chunk.startsWith('data: ')) continue;
         let ev; try { ev = JSON.parse(chunk.slice(6)); } catch { continue; }
         if (ev.t === 'meta') state.conv = ev.conversationId;
-        else if (ev.t === 'think_start') { a.think.hidden = false; a.status.textContent = '생각하는 중…'; }
-        else if (ev.t === 'think') { a.tb.textContent += ev.d; }
+        else if (ev.t === 'think_start') { a.think.hidden = false; a.status.hidden = false; a.status.textContent = '생각하는 중…'; }
+        else if (ev.t === 'think') a.tb.textContent += ev.d;
         else if (ev.t === 'status') { a.status.hidden = false; a.status.textContent = ev.d; }
-        else if (ev.t === 'text') { a.status.hidden = true; full += ev.d; if (!raf) raf = requestAnimationFrame(paint); }
+        else if (ev.t === 'text') { a.status.hidden = true; a.raw += ev.d; if (!raf) raf = requestAnimationFrame(paint); }
         else if (ev.t === 'error') fail(ev.d);
         else if (ev.t === 'done') {
           if (raf) cancelAnimationFrame(raf); paint();
-          a.status.hidden = true; fillSources(a.sources, ev.blocks);
+          a.status.hidden = true; a.avatar.classList.remove('busy'); fillSources(a.sources, ev.blocks);
           a.meta.textContent = metaLine({ model: ev.model, fellBack: ev.fellBack, tokens: ev.tokens, cost: ev.cost, stop: ev.stop });
-          a.think.open = false;
+          a.act.hidden = false; a.think.open = false;
+          $('#topic').textContent = ev.title || $('#topic').textContent;
           await loadConvs(); refreshSpent();
         }
       }
     }
   } catch (e) { fail(e.message); }
   if (raf) { cancelAnimationFrame(raf); paint(); }
-  setBusy(false);
-  input.focus();
+  a.avatar.classList.remove('busy'); setBusy(false); input.focus();
 }
 
 // ── 첨부 ──────────────────────────────────────────────────────────────────
@@ -249,17 +307,16 @@ function renderChips() {
   const box = $('#chips'); box.innerHTML = '';
   for (const a of state.atts) {
     const c = document.createElement('span'); c.className = 'chip' + (a.ready ? '' : ' up');
-    c.innerHTML = `📎 ${esc(a.name)}${a.ready ? '' : ' (올리는 중…)'} <button type="button" title="제거">✕</button>`;
+    c.innerHTML = `<span class="fi" style="color:var(--muted)">${ic('file', 'sm')}</span><span class="fn">${esc(a.name)}${a.ready ? '' : ' · 올리는 중'}</span><button type="button" title="제거">${ic('x', 'sm')}</button>`;
     $('button', c).onclick = () => { state.atts = state.atts.filter((x) => x !== a); renderChips(); };
     box.appendChild(c);
   }
+  box.hidden = !state.atts.length; refreshSend();
 }
 let mammothP;
-function loadMammoth() {
-  return (mammothP ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/vendor/mammoth.browser.min.js'; s.onload = res; s.onerror = () => rej(new Error('Word 변환기를 불러오지 못했습니다.')); document.head.appendChild(s); }));
-}
+const loadMammoth = () => (mammothP ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/vendor/mammoth.browser.min.js'; s.onload = res; s.onerror = () => rej(new Error('Word 변환기를 불러오지 못했습니다.')); document.head.appendChild(s); }));
 async function downscale(file) {
-  const bmp = await createImageBitmap(file); const max = 1600; const r = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const bmp = await createImageBitmap(file); const r = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('이미지를 변환하지 못했습니다.'))), 'image/jpeg', 0.86));
@@ -279,13 +336,11 @@ async function addFiles(files) {
       const lower = (f.name || '').toLowerCase();
       if (/\.docx$/.test(lower)) {
         await loadMammoth(); const r = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
-        att.kind = 'text'; att.text = r.value;
-        if (!att.text.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다.');
+        att.kind = 'text'; att.text = r.value; if (!att.text.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다.');
       } else if (/\.svg$/.test(lower) || (TEXT_EXT.test(lower) && !f.type.startsWith('image/')) || f.type.startsWith('text/')) {
         att.kind = 'text'; att.text = await f.text();
       } else if (f.type.startsWith('image/')) {
-        const blob = await downscale(f); const r = await upload(blob, att.name.replace(/\.\w+$/, '') + '.jpg');
-        att.kind = 'image'; att.fileId = r.fileId;
+        const r = await upload(await downscale(f), att.name.replace(/\.\w+$/, '') + '.jpg'); att.kind = 'image'; att.fileId = r.fileId;
       } else if (f.type === 'application/pdf' || /\.pdf$/.test(lower)) {
         if (f.size > 30 * 1048576) throw new Error('PDF 는 30MB 까지입니다.');
         const r = await upload(new Blob([f], { type: 'application/pdf' }), att.name); att.kind = 'document'; att.fileId = r.fileId;
@@ -301,17 +356,16 @@ async function loadBoard(reset) {
   const b = state.board; if (reset) { b.offset = 0; $('#board-list').innerHTML = ''; }
   try {
     const qs = new URLSearchParams({ limit: 30, offset: b.offset }); if (b.group) qs.set('group', b.group); if (b.org) qs.set('org', b.org); if (b.q) qs.set('q', b.q);
-    const d = await api('/api/board?' + qs); b.total = d.total;
-    renderFilter(d.facets);
+    const d = await api('/api/board?' + qs); b.total = d.total; renderFilter(d.facets);
     const list = $('#board-list');
-    if (!d.items.length && reset) list.innerHTML = '<div class="muted" style="padding:20px 0">게시된 자료가 없습니다.</div>';
+    if (!d.items.length && reset) list.innerHTML = '<div class="empty-note">게시된 자료가 없습니다.</div>';
     for (const it of d.items) {
       const el = document.createElement('div'); el.className = 'item';
-      el.innerHTML = `<div class="top"><span>${esc(it.date || '')}</span><span>${esc(it.org || '')}${it.board ? ' · ' + esc(it.board) : ''}</span></div>
+      el.innerHTML = `<div class="top"><span class="org">${esc(it.org || '')}</span><span>${esc(it.board || '')}</span><span>${esc(it.date || '')}</span></div>
         <a class="ttl" ${it.url ? `href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"` : ''}>${esc(it.title)}</a>
         ${it.summary ? `<div class="sum">${esc(it.summary.slice(0, 200))}</div>` : ''}
-        <div class="act"><button class="link">💬 채팅에 붙이기</button></div>`;
-      $('.link', el).onclick = () => attachToChat(it);
+        <div class="act"><button class="ghost">${ic('chat', 'sm')}채팅에 붙이기</button></div>`;
+      $('.ghost', el).onclick = () => attachToChat(it);
       list.appendChild(el);
     }
     b.offset += d.items.length; $('#board-more').hidden = b.offset >= b.total;
@@ -323,29 +377,39 @@ function renderFilter(facets) {
   const mk = (label, on, fn) => { const c = document.createElement('button'); c.className = 'fchip' + (on ? ' on' : ''); c.textContent = label; c.onclick = fn; box.appendChild(c); };
   mk('전체', !state.board.group && !state.board.org, () => { state.board.group = ''; state.board.org = ''; loadBoard(true); });
   for (const g of groups) mk(g, state.board.group === g && !state.board.org, () => { state.board.group = g; state.board.org = ''; loadBoard(true); });
-  const orgs = facets.filter((f) => !state.board.group || f.grp === state.board.group);
-  for (const f of orgs) if (f.org) mk(`${f.org} ${f.n}`, state.board.org === f.org, () => { state.board.org = state.board.org === f.org ? '' : f.org; loadBoard(true); });
+  for (const f of facets.filter((f) => !state.board.group || f.grp === state.board.group)) if (f.org) mk(`${f.org} ${f.n}`, state.board.org === f.org, () => { state.board.org = state.board.org === f.org ? '' : f.org; loadBoard(true); });
 }
 function attachToChat(it) {
-  showView('chat');
+  newChatKeep(); showView('chat');
   $('#input').value = `아래 자료를 검토해서 우리 업무(공공 SI/SM 웹기획·UI/UX)에 영향이 있는지 알려줘.\n\n- 출처: ${it.org || ''}${it.board ? ' ' + it.board : ''}\n- 제목: ${it.title}\n- 날짜: ${it.date || '-'}\n- 링크: ${it.url || '-'}\n${it.summary ? '- 내용: ' + it.summary + '\n' : ''}`;
-  autosize(); $('#input').focus();
+  autosize(); refreshSend(); $('#input').focus();
 }
+function newChatKeep() { if (!state.conv) setHome(true); }
 
 // ── 입력창 ────────────────────────────────────────────────────────────────
-function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(240, t.scrollHeight) + 'px'; }
+function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(260, t.scrollHeight) + 'px'; }
 
 function bind() {
   $('#btn-new').onclick = newChat;
-  $$('.tab').forEach((t) => (t.onclick = () => showView(t.dataset.view)));
-  $('#btn-menu').onclick = () => $('#side').classList.toggle('open');
-  $('#btn-usage').onclick = showUsage;
-  $('#btn-rename').onclick = async () => { await setUser(await askName()); await loadConvs(); newChat(); };
+  $('#nav-chats').onclick = () => showView('chat');
+  $('#nav-board').onclick = () => showView('board');
+  $('#btn-collapse').onclick = () => toggleSide(false);
+  $('#btn-open').onclick = () => toggleSide(true);
+  $('#scrim').onclick = () => toggleSide(false);
+  $('#conv-q').addEventListener('input', renderConvs);
+
+  $('#btn-plus').onclick = () => toggleMenu('#menu-plus');
+  $('#btn-model').onclick = () => toggleMenu('#menu-model');
+  $('#btn-user').onclick = () => toggleMenu('#menu-user');
+  $('#mi-attach').onclick = () => { closeMenus(); $('#file').click(); };
+  $('#mi-search').onclick = () => { state.search = !state.search; renderSearch(); };
+  $('#mi-usage').onclick = () => { closeMenus(); showUsage(); };
+  $('#mi-rename').onclick = async () => { closeMenus(); setUser(await askName()); await loadConvs(); newChat(); };
+
   $('#composer').onsubmit = (e) => { e.preventDefault(); send(); };
   const inp = $('#input');
-  inp.addEventListener('input', autosize);
+  inp.addEventListener('input', () => { autosize(); refreshSend(); });
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
-  $('#btn-attach').onclick = () => $('#file').click();
   $('#file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
   const comp = $('#composer');
   ['dragenter', 'dragover'].forEach((n) => comp.addEventListener(n, (e) => { e.preventDefault(); comp.classList.add('drag'); }));
@@ -354,16 +418,15 @@ function bind() {
   inp.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   let qt; $('#board-q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(() => { state.board.q = e.target.value.trim(); loadBoard(true); }, 300); });
   $('#board-more').onclick = () => loadBoard(false);
-  $('#sel-effort').value = store.get('effort', 'high'); $('#chk-search').checked = !!store.get('search');
+  if (store.get('collapsed') && !isNarrow()) document.body.classList.add('collapsed');
 }
 
 async function init() {
   bind();
-  state.user = store.get('name');
-  if (!state.user) state.user = await askName();
-  await setUser(state.user);
+  let name = store.get('name'); if (!name) { state.user = ''; name = await askName(); }
+  setUser(name);
   try { await loadMe(); await loadConvs(); } catch (e) { toast(e.message, 6000); }
-  $('#input').focus();
+  showView('chat'); $('#input').focus();
 }
 init();
 })();
