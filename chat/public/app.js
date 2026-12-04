@@ -18,10 +18,11 @@ function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
 }
-const headers = (extra = {}) => ({ 'X-User-Name': encodeURIComponent(state.user), ...extra });
+const headers = (extra = {}) => ({ ...extra });
 async function api(path, { method = 'GET', json } = {}) {
   const res = await fetch(path, { method, headers: headers(json ? { 'content-type': 'application/json' } : {}), body: json ? JSON.stringify(json) : undefined });
   let data = null; try { data = await res.json(); } catch {}
+  if (res.status === 401 && data?.code === 'login') { relogin(); throw new Error('로그인이 필요합니다.'); }
   if (!res.ok) throw new Error(data?.error || `요청 실패(${res.status})`);
   return data;
 }
@@ -62,9 +63,12 @@ function toggleSide(open) {
 function showView(v) {
   $('#view-chat').hidden = v !== 'chat';
   $('#view-board').hidden = v !== 'board';
+  $('#view-reports').hidden = v !== 'reports';
   $('#nav-board').classList.toggle('active', v === 'board');
+  $('#nav-reports').classList.toggle('active', v === 'reports');
   $('#nav-chats').classList.toggle('active', v === 'chat');
   if (v === 'board') { $('#topic').textContent = '정보 게시판'; loadBoard(true); }
+  else if (v === 'reports') { $('#topic').textContent = '신고·개선'; loadReports(); }
   else $('#topic').textContent = state.conv ? (state.convs.find((c) => c.id === state.conv)?.title || '') : '';
   if (isNarrow()) toggleSide(false);
 }
@@ -107,22 +111,52 @@ function renderSearch() {
 }
 
 // ── 이름·메타·사용량 ──────────────────────────────────────────────────────
-function askName() {
-  return new Promise((resolve) => {
-    const dlg = $('#dlg-name'), inp = $('#name-input'); inp.value = state.user;
-    dlg.addEventListener('close', function once() {
-      dlg.removeEventListener('close', once);
-      const v = inp.value.trim().slice(0, 20); v ? resolve(v) : resolve(askName());
-    });
-    dlg.showModal(); inp.focus();
+let loginWait = null;
+function relogin() { if (!$('#dlg-login').open) { state.user = ''; loginFlow().then(() => location.reload()); } }
+function loginFlow() {
+  if (loginWait) return loginWait;
+  loginWait = new Promise(async (resolve) => {
+    const dlg = $('#dlg-login'), step1 = $('#lg-1'), step2 = $('#lg-2'), err = $('#lg-err'), pw = $('#lg-pw');
+    dlg.addEventListener('cancel', (e) => e.preventDefault());
+    let list = state.members || [];
+    try { list = (await api('/api/members')).members; } catch {}
+    const box = $('#lg-members'); box.innerHTML = ''; let chosen = null;
+    const show1 = () => { step1.hidden = false; step2.hidden = true; };
+    for (const m of list) {
+      const b = document.createElement('button'); b.type = 'button';
+      b.innerHTML = `<span class="avatar">${esc([...m.name][0])}</span><span>${esc(m.name)}</span><small>${m.hasPassword ? '비밀번호 입력' : '처음 접속'}</small>`;
+      b.onclick = () => {
+        chosen = m; step1.hidden = true; step2.hidden = false; err.hidden = true; pw.value = '';
+        $('#lg-name').textContent = m.name;
+        $('#lg-hint').textContent = m.hasPassword ? '비밀번호를 입력하세요.' : '처음 접속입니다. 앞으로 쓸 비밀번호를 6자 이상으로 정해 주세요. 다음부터는 이 비밀번호로 들어옵니다.';
+        pw.autocomplete = m.hasPassword ? 'current-password' : 'new-password'; pw.focus();
+      };
+      box.appendChild(b);
+    }
+    $('#lg-back').onclick = show1;
+    step2.onsubmit = async (e) => {
+      e.preventDefault(); if (!chosen) return;
+      $('#lg-ok').disabled = true;
+      try {
+        const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: chosen.name, password: pw.value }) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { err.textContent = d.error || `실패(${res.status})`; err.hidden = false; pw.select(); }
+        else { dlg.close(); loginWait = null; resolve(d.user); }
+      } catch { err.textContent = '연결에 실패했습니다.'; err.hidden = false; }
+      $('#lg-ok').disabled = false;
+    };
+    show1(); if (!dlg.open) dlg.showModal();
   });
+  return loginWait;
 }
 function setUser(name) {
-  state.user = name; store.set('name', name);
+  state.user = name;
   $('#who').textContent = name; $('#avatar').textContent = [...name][0] || '?'; $('#greet').textContent = greeting();
 }
 async function loadMe() {
-  const me = await api('/api/me'); state.me = me; state.models = me.models;
+  let me = await api('/api/me');
+  if (!me.user) { state.members = me.members; setUser(await loginFlow()); me = await api('/api/me'); }
+  setUser(me.user); state.me = me; state.models = me.models;
   const want = store.get('model', me.defaultModel);
   state.model = me.models.some((m) => m.id === want) ? want : me.defaultModel;
   const e = store.get('effort', 'high'); state.effort = (me.efforts || []).includes(e) ? e : 'high';
@@ -387,6 +421,85 @@ function attachToChat(it) {
 }
 function newChatKeep() { if (!state.conv) setHome(true); }
 
+// ── 신고·개선 ─────────────────────────────────────────────────────────────
+const CAT = { bug: '오류', quality: '답변 품질', feature: '기능 요청', other: '기타' };
+const SEV = { low: '낮음', medium: '보통', high: '높음' };
+const ST = { open: '접수', doing: '처리 중', done: '해결', wontfix: '보류' };
+const clientInfo = () => `${navigator.userAgent.slice(0, 160)} / 화면 ${innerWidth}x${innerHeight} / 모델 ${modelLabel(state.model)} / 생각 ${state.effort} / 웹검색 ${state.search ? '켬' : '끔'}`;
+function openReport() {
+  for (const id of ['#rp-text', '#rp-title', '#rp-body', '#rp-sug']) $(id).value = '';
+  $('#rp-cat').value = 'bug'; $('#rp-sev').value = 'medium'; $('#rp-msg').textContent = '';
+  $('#rp-ctx').checked = !!state.conv; $('#rp-ctx').disabled = !state.conv;
+  $('#dlg-report').showModal(); $('#rp-text').focus();
+}
+async function aiDraft() {
+  const text = $('#rp-text').value.trim(); const btn = $('#rp-ai');
+  if (text.length < 5) return toast('어떤 문제인지 한두 문장 먼저 적어 주세요.');
+  btn.disabled = true; $('#rp-msg').textContent = 'AI가 정리하는 중…';
+  try {
+    const d = await api('/api/report/draft', { method: 'POST', json: { text, includeContext: $('#rp-ctx').checked, conversationId: state.conv, clientInfo: clientInfo() } });
+    $('#rp-title').value = d.title; $('#rp-cat').value = d.category; $('#rp-sev').value = d.severity; $('#rp-body').value = d.body; $('#rp-sug').value = d.suggestion || '';
+    $('#rp-msg').textContent = '정리됐습니다. 내용을 확인하고 제출하세요.'; refreshSpent();
+  } catch (e) {
+    $('#rp-msg').textContent = e.message;
+    if (!$('#rp-body').value) { $('#rp-body').value = text; $('#rp-title').value = text.slice(0, 40); }
+  }
+  btn.disabled = false;
+}
+async function submitReport() {
+  const title = $('#rp-title').value.trim(), body = $('#rp-body').value.trim() || $('#rp-text').value.trim();
+  if (!title || !body) return toast('AI로 정리하거나 제목과 내용을 직접 적어 주세요.');
+  try {
+    await api('/api/reports', { method: 'POST', json: { title, body, category: $('#rp-cat').value, severity: $('#rp-sev').value, suggestion: $('#rp-sug').value.trim(), includeContext: $('#rp-ctx').checked, conversationId: state.conv, model: state.model, clientInfo: clientInfo() } });
+    $('#dlg-report').close(); toast('신고가 접수되었습니다. 감사합니다.'); refreshReportCount();
+    if (!$('#view-reports').hidden) loadReports();
+  } catch (e) { toast(e.message, 5000); }
+}
+async function refreshReportCount() {
+  try {
+    const d = await api('/api/reports?status=open'); const n = d.reports.length; const el = $('#rp-count');
+    el.hidden = !n; el.textContent = n;
+  } catch {}
+}
+state.rp = { status: '' };
+async function loadReports() {
+  try {
+    const d = await api('/api/reports' + (state.rp.status ? '?status=' + state.rp.status : ''));
+    const f = $('#rp-filter'); f.innerHTML = '';
+    for (const [k, v] of [['', '전체'], ...Object.entries(ST)]) {
+      const c = document.createElement('button'); c.className = 'fchip' + (state.rp.status === k ? ' on' : ''); c.textContent = v;
+      c.onclick = () => { state.rp.status = k; loadReports(); }; f.appendChild(c);
+    }
+    const box = $('#rp-list'); box.innerHTML = '';
+    if (!d.reports.length) box.innerHTML = '<div class="empty-note">신고가 없습니다.</div>';
+    for (const r of d.reports) {
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<div class="top"><span class="badge ${r.status}">${ST[r.status]}</span><span class="badge ${r.severity}">${CAT[r.category]} · ${SEV[r.severity]}</span><span>${esc(r.user)}</span><span>${esc(r.created_at.slice(0, 10))}</span></div>
+        <div class="ttl">#${r.id} ${esc(r.title)}</div>
+        <details><summary class="muted" style="cursor:pointer;margin-top:6px">내용 보기</summary><div class="rp-body">${esc(r.body)}</div></details>
+        ${r.suggestion ? `<div class="rp-sug">제안 지침: ${esc(r.suggestion)}${r.adopted ? ' <span class="badge done">채택됨</span>' : ''}</div>` : ''}
+        ${r.resolution ? `<div class="rp-body">처리: ${esc(r.resolution)}</div>` : ''}
+        <div class="rp-act"></div>`;
+      const act = $('.rp-act', el);
+      const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; act.appendChild(b); };
+      if (r.suggestion && !r.adopted) btn('지침으로 채택', async () => { try { await api(`/api/reports/${r.id}/adopt`, { method: 'POST' }); toast('채택했습니다. 이후 모든 대화에 반영됩니다.'); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); } });
+      for (const [k, v] of Object.entries(ST)) if (k !== r.status) btn(v + '(으)로', async () => {
+        const note = k === 'done' || k === 'wontfix' ? prompt('처리 내용을 한 줄로 남기세요. (선택)') : null;
+        try { await api('/api/reports/' + r.id, { method: 'POST', json: { status: k, resolution: note || undefined } }); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); }
+      });
+      box.appendChild(el);
+    }
+    const g = $('#gl-list'); g.innerHTML = '';
+    if (!d.guidelines.length) g.innerHTML = '<div class="empty-note">아직 없습니다.</div>';
+    for (const x of d.guidelines) {
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<div class="rp-body" style="margin:0">${esc(x.text)}</div><div class="top" style="margin-top:6px"><span>신고 #${x.report_id ?? '-'} · ${esc(x.created_by)}</span></div><div class="rp-act"><button>해제</button></div>`;
+      $('button', el).onclick = async () => { if (!confirm('이 지침을 해제할까요?')) return; try { await api('/api/guidelines/' + x.id, { method: 'DELETE' }); loadReports(); } catch (e) { toast(e.message); } };
+      g.appendChild(el);
+    }
+  } catch (e) { toast(e.message); }
+}
+
 // ── 입력창 ────────────────────────────────────────────────────────────────
 function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.height = Math.min(260, t.scrollHeight) + 'px'; }
 
@@ -405,7 +518,13 @@ function bind() {
   $('#mi-attach').onclick = () => { closeMenus(); $('#file').click(); };
   $('#mi-search').onclick = () => { state.search = !state.search; renderSearch(); };
   $('#mi-usage').onclick = () => { closeMenus(); showUsage(); };
-  $('#mi-rename').onclick = async () => { closeMenus(); setUser(await askName()); await loadConvs(); newChat(); };
+  $('#mi-report').onclick = () => { closeMenus(); openReport(); };
+  $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
+  $('#nav-reports').onclick = () => showView('reports');
+  $('#rp-new').onclick = () => openReport();
+  $('#rp-ai').onclick = aiDraft;
+  $('#rp-cancel').onclick = () => $('#dlg-report').close();
+  $('#rp-form').onsubmit = (e) => { e.preventDefault(); submitReport(); };
 
   $('#composer').onsubmit = (e) => { e.preventDefault(); send(); };
   const inp = $('#input');
@@ -424,9 +543,7 @@ function bind() {
 
 async function init() {
   bind();
-  let name = store.get('name'); if (!name) { state.user = ''; name = await askName(); }
-  setUser(name);
-  try { await loadMe(); await loadConvs(); } catch (e) { toast(e.message, 6000); }
+  try { await loadMe(); await loadConvs(); refreshReportCount(); } catch (e) { toast(e.message, 6000); }
   showView('chat'); $('#input').focus();
 }
 init();

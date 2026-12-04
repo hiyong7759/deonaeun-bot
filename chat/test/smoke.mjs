@@ -107,6 +107,43 @@ bd = await (await fetch(BASE + '/api/board?group=' + encodeURIComponent('제도'
 bd = await (await fetch(BASE + '/api/board?q=' + encodeURIComponent('100%_'), { headers: H })).json(); ok(bd.total === 1, '검색어의 % _ 가 와일드카드로 해석되지 않음');
 bd = await (await fetch(BASE + '/api/board?q=' + encodeURIComponent("' OR 1=1 --"), { headers: H })).json(); ok(bd.total === 0, 'SQL 주입 시도 무효');
 
+console.log('11) 로그인·신고·지침');
+const J = { 'content-type': 'application/json' };
+let r11 = await (await fetch(BASE + '/api/members')).json();
+ok(r11.members.length === 4 && r11.members[0].name === '조용희' && !r11.members[0].hasPassword, '팀원 4명 목록');
+let l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '아무개', password: 'abcdef1' }) }); ok(l.status === 400, '목록에 없는 이름은 거절');
+l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: '123' }) }); ok(l.status === 400, '처음 접속 비밀번호 6자 미만 거절');
+l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'pass-1234' }) });
+const ck = (l.headers.get('set-cookie') || ''); ok(l.status === 200 && /sid=[0-9a-f]{64}/.test(ck) && /HttpOnly/.test(ck) && /SameSite=Strict/.test(ck), '처음 접속 시 비밀번호 설정 + 세션 쿠키');
+const C = { cookie: ck.split(';')[0] };
+let me = await (await fetch(BASE + '/api/me', { headers: C })).json(); ok(me.user === '조용희', '쿠키로 본인 확인');
+me = await (await fetch(BASE + '/api/me')).json(); ok(me.user === null && me.members.length === 4, '쿠키 없으면 로그인 필요');
+l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'wrong-pass' }) }); ok(l.status === 401, '틀린 비밀번호 거절');
+l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'pass-1234' }) }); ok(l.status === 200, '다시 같은 비밀번호로 로그인');
+r11 = await (await fetch(BASE + '/api/members')).json(); ok(r11.members[0].hasPassword === true, '비밀번호 설정 여부 표시');
+for (let i = 0; i < 5; i++) l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '정동현', password: 'x' }) });
+// 정동현은 아직 비밀번호가 없으므로 위 시도는 설정 거절(400)일 뿐 — 잠금은 설정된 계정으로 확인
+await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '최혜준', password: 'choi-1234' }) });
+for (let i = 0; i < 5; i++) l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '최혜준', password: 'bad-' + i + 'xx' }) });
+ok(l.status === 401, '5번째 실패 응답');
+l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '최혜준', password: 'choi-1234' }) }); ok(l.status === 429, '연속 실패 뒤 맞는 비밀번호도 잠금');
+
+let d = await (await fetch(BASE + '/api/report/draft', { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ text: '파일 올렸는데 답이 없어요', includeContext: true, conversationId: conv, clientInfo: 'UA test' }) })).json();
+ok(d.title && d.category === 'bug' && d.severity === 'high' && d.body.includes('증상') && d.cost > 0, 'AI 신고 정리');
+ok(mockReqs().some((q) => q.body?.model === 'claude-haiku-5-5' && JSON.stringify(q.body.messages).includes('최근 대화')), '정리 요청에 대화 일부가 포함됨');
+let sub = await fetch(BASE + '/api/reports', { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ title: d.title, body: d.body, category: 'quality', severity: 'low', suggestion: '표는 꼭 필요할 때만 사용한다.', clientInfo: 'UA test' }) });
+const sid = (await sub.json()).id; ok(sub.status === 200 && sid > 0, '신고 제출');
+let rl = await (await fetch(BASE + '/api/reports', { headers: H })).json(); ok(rl.reports.length === 1 && rl.reports[0].status === 'open' && rl.reports[0].user === '테스터', '신고 목록');
+let ad = await fetch(BASE + `/api/reports/${sid}/adopt`, { method: 'POST', headers: H }); ok(ad.status === 200, '제안 지침 채택');
+ad = await fetch(BASE + `/api/reports/${sid}/adopt`, { method: 'POST', headers: H }); ok(ad.status === 409, '중복 채택 거절');
+await chat({ message: '지침 반영 확인' });
+const last = mockReqs().filter((q) => q.body?.stream).at(-1); ok(JSON.stringify(last.body.system).includes('표는 꼭 필요할 때만 사용한다.'), '채택한 지침이 시스템 프롬프트에 들어감');
+rl = await (await fetch(BASE + '/api/reports', { headers: H })).json(); ok(rl.reports[0].status === 'done' && rl.guidelines.length === 1, '채택하면 해결 처리 + 지침 목록');
+await fetch(BASE + `/api/guidelines/${rl.guidelines[0].id}`, { method: 'DELETE', headers: H });
+await chat({ message: '지침 해제 확인' });
+ok(!JSON.stringify(mockReqs().filter((q) => q.body?.stream).at(-1).body.system).includes('표는 꼭 필요할 때만'), '해제하면 프롬프트에서 빠짐');
+let st = await fetch(BASE + `/api/reports/${sid}`, { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ status: 'bogus' }) }); ok(st.status === 400, '잘못된 상태 거절');
+
 console.log('10) 화면 파일');
 const html = await fetch(BASE + '/'); ok(html.status === 200 && (html.headers.get('content-security-policy') || '').includes("script-src 'self'"), '메인 페이지 + CSP 헤더');
 ok((await fetch(BASE + '/vendor/marked.umd.js')).status === 200, '번들된 라이브러리 제공');

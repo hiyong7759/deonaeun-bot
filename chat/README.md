@@ -92,3 +92,11 @@ node test/smoke.mjs                # 통합 테스트
 - 올린 PDF·이미지는 90일 뒤 Anthropic 쪽에서 만료된다. 그 뒤로는 해당 첨부가 있는 옛 대화를 이어 쓸 수 없다.
 - 모델이 요청을 안전 정책으로 거절하면 같은 계열의 다른 모델이 이어서 답할 수 있다(Haiku 제외). 화면 아래에 "다른 모델로 이어서 답함"이 표시된다.
 - `public/vendor/` 는 외부망에서 CDN 이 막혀도 동작하도록 라이브러리를 복사해 둔 것이다(`npm run vendor`).
+
+## 로그인·신고 운영
+
+- 팀원은 `src/auth.ts` 의 `DEFAULT_MEMBERS`(또는 `MEMBERS` 변수, 쉼표 구분)로 정한다. 처음 접속한 사람이 자기 이름을 고르고 비밀번호를 정하며(6자 이상, PBKDF2 해시로 저장), 이후엔 같은 비밀번호로 들어온다. 로그인 유지 90일, 5번 틀리면 10분 잠김.
+- 비밀번호를 잊었을 때: `npx wrangler d1 execute DB --remote --command "DELETE FROM users WHERE name='이름'; DELETE FROM sessions WHERE user='이름'"` → 다음 접속 때 다시 정한다.
+- DB 변경(마이그레이션)은 배포 전에 `npx wrangler d1 migrations apply DB --remote`.
+- 신고는 앱의 「신고·개선」 화면에서 본다. 개발자가 한꺼번에 읽을 때: `npx wrangler d1 execute DB --remote --command "SELECT id,user,category,severity,title,body,status FROM reports WHERE status='open' ORDER BY id"`.
+- 개선 고리: ① 답변 품질 신고 → AI 가 제안한 지침을 팀원이 「지침으로 채택」하면 이후 모든 대화의 시스템 프롬프트에 붙는다(최대 10개, 해제 가능). ② 오류·기능 신고 → 접수 상태로 쌓이고, 코드 수정은 개발 세션에서 위 쿼리로 읽어 고친 뒤 상태를 「해결」로 바꾼다.

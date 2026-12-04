@@ -1,3 +1,4 @@
+import { guidelineText } from './reports';
 import Anthropic, { toFile } from '@anthropic-ai/sdk';
 import { EFFORTS, MODELS, estimateCost, modelById, type ModelInfo, type Tokens } from './models';
 import { budgetWindowStart, json, kstDateString, kstDayStart, type Env } from './util';
@@ -143,7 +144,7 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   }
   userBlocks.push({ type: 'text', text: message || '(첨부 파일을 확인해 주세요)' });
 
-  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
+  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
   const tools = body.webSearch ? [{ type: info.searchTool, name: 'web_search', max_uses: 5 }] : undefined;
   const betas = info.fallback ? ['server-side-fallback-2026-07-01'] : [];
 

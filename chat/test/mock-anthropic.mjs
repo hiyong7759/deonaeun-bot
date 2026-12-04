@@ -24,6 +24,11 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(raw.toString());
     fs.appendFileSync(LOG, JSON.stringify({ path: req.url, headers: { beta: req.headers['anthropic-beta'] }, body }) + '\n');
     const q = lastText(body);
+    if (!body.stream) { // 신고 정리용 일반(비스트리밍) 호출
+      const j = JSON.stringify({ title: '파일 올린 뒤 답변 없음', category: q.includes('품질') ? 'quality' : 'bug', severity: 'high', summary: '첨부 후 응답이 오지 않음', steps: '파일 첨부 후 전송', expected: '답변 표시', suggestion: q.includes('품질') ? '표는 꼭 필요할 때만 사용한다.' : '' });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ id: 'msg_mock_json', type: 'message', role: 'assistant', model: body.model, content: [{ type: 'text', text: j }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 500, output_tokens: 120 } }));
+    }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const base = { id: 'msg_mock' + Date.now(), type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1200, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 800 } };
     sse(res, 'message_start', { message: base });

@@ -11,6 +11,7 @@ export interface Env {
   BUDGET_RESET_DAY?: string;
   DAILY_USER_LIMIT_USD?: string;
   SYSTEM_PROMPT?: string;
+  MEMBERS?: string; // 쉼표로 구분한 팀원 이름
 }
 
 export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>

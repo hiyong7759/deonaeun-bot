@@ -2,7 +2,9 @@ import { ASSETS } from './assets.generated';
 import { budgetInfo, defaultModel, deleteConversation, enabledModels, getConversation, handleChat, handleUpload, listConversations, spendSince, usageReport } from './chat';
 import { ingest, listItems } from './board';
 import { EFFORTS } from './models';
-import { cleanUser, ipAllowed, json, type Env } from './util';
+import { currentUser, listMembers, login, logout, members } from './auth';
+import { adoptSuggestion, draftReport, listReports, removeGuideline, submitReport, updateReport } from './reports';
+import { ipAllowed, json, type Env } from './util';
 
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
@@ -35,9 +37,14 @@ export default {
     }
 
     try {
+      if (url.pathname === '/api/members' && req.method === 'GET') return listMembers(env);
+      if (url.pathname === '/api/login' && req.method === 'POST') return login(req, env);
+      if (url.pathname === '/api/logout' && req.method === 'POST') return logout(req, env);
+
+      const user = await currentUser(req, env);
       if (url.pathname === '/api/me') {
+        if (!user) return json({ user: null, members: members(env) });
         const b = budgetInfo(env);
-        const user = cleanUser(req.headers.get('x-user-name'));
         const spent = await spendSince(env, b.since);
         return json({
           models: enabledModels(env).map(({ id, label, desc, inPrice, outPrice }) => ({ id, label, desc, inPrice, outPrice })),
@@ -50,13 +57,20 @@ export default {
         });
       }
 
-      const user = cleanUser(req.headers.get('x-user-name'));
-      if (!user) return json({ error: '이름을 먼저 입력하세요.' }, 401);
+      if (!user) return json({ error: '로그인이 필요합니다.', code: 'login' }, 401);
 
       if (url.pathname === '/api/chat' && req.method === 'POST') return handleChat(req, env, ctx, user);
       if (url.pathname === '/api/upload' && req.method === 'POST') return handleUpload(req, env);
       if (url.pathname === '/api/usage' && req.method === 'GET') return usageReport(env);
       if (url.pathname === '/api/board' && req.method === 'GET') return listItems(url, env);
+
+      if (url.pathname === '/api/report/draft' && req.method === 'POST') return draftReport(req, env, user);
+      if (url.pathname === '/api/reports' && req.method === 'POST') return submitReport(req, env, user);
+      if (url.pathname === '/api/reports' && req.method === 'GET') return listReports(url, env);
+      const rm = url.pathname.match(/^\/api\/reports\/(\d+)(\/adopt)?$/);
+      if (rm && req.method === 'POST') return rm[2] ? adoptSuggestion(env, user, +rm[1]) : updateReport(req, env, user, +rm[1]);
+      const gm = url.pathname.match(/^\/api\/guidelines\/(\d+)$/);
+      if (gm && req.method === 'DELETE') return removeGuideline(env, +gm[1]);
 
       if (url.pathname === '/api/conversations' && req.method === 'GET') return listConversations(env, user);
       const m = url.pathname.match(/^\/api\/conversations\/([0-9a-f-]{36})$/);

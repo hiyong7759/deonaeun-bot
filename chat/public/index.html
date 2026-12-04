@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="color-scheme" content="light dark">
-<title>업무 도우미</title>
+<title>더나은 UI/UX부 챗봇</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d97757' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -30,6 +30,8 @@
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-4 3 3 5-6"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4M4 4h13l-2 4 2 4H4"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></symbol>
 </defs></svg>
 
@@ -38,12 +40,13 @@
   <aside id="side">
     <div class="side-head">
       <button id="btn-collapse" class="icon-btn" title="사이드바 접기"><svg class="i"><use href="#i-panel"/></svg></button>
-      <span class="wordmark">업무 도우미</span>
+      <span class="wordmark">더나은 UI/UX부 챗봇</span>
     </div>
     <nav class="side-nav">
       <button id="btn-new" class="nav-item accent"><span class="nav-ic"><svg class="i"><use href="#i-plus"/></svg></span>새 채팅</button>
       <button id="nav-chats" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-chat"/></svg></span>채팅</button>
       <button id="nav-board" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-board"/></svg></span>정보 게시판</button>
+      <button id="nav-reports" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-flag"/></svg></span>신고·개선<span id="rp-count" class="count" hidden></span></button>
     </nav>
     <div class="side-sec" id="sec-recent">
       <div class="side-label">최근 항목</div>
@@ -101,6 +104,17 @@
       </div>
     </section>
 
+    <section id="view-reports" class="view" hidden>
+      <div class="board-wrap">
+        <div class="rp-head"><h2 class="board-title">신고·개선</h2><button id="rp-new" class="btn primary">오류 신고하기</button></div>
+        <p class="board-sub">팀원이 올린 오류·개선 요청입니다. 답변 품질 신고는 AI가 제안한 지침을 채택하면 이후 모든 대화에 바로 반영됩니다.</p>
+        <div id="rp-filter" class="filter"></div>
+        <div id="rp-list" class="board-list"></div>
+        <h3 class="rp-sub">채택한 추가 지침</h3>
+        <div id="gl-list" class="board-list"></div>
+      </div>
+    </section>
+
     <section id="view-board" class="view" hidden>
       <div class="board-wrap">
         <h2 class="board-title">정보 게시판</h2>
@@ -116,15 +130,44 @@
 
 <div id="menu-user" class="menu user-menu" hidden role="menu">
   <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>사용량 보기</button>
-  <button type="button" class="mi" id="mi-rename"><svg class="i"><use href="#i-user"/></svg>이름 변경</button>
+  <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고</button>
+  <button type="button" class="mi" id="mi-logout"><svg class="i"><use href="#i-logout"/></svg>로그아웃</button>
 </div>
 
-<dialog id="dlg-name"><form method="dialog">
-  <h3>이름을 알려주세요</h3>
-  <p class="muted">대화 목록과 사용량이 이 이름으로 구분됩니다. (최대 20자)</p>
-  <input id="name-input" maxlength="20" autocomplete="off" placeholder="예: 김부장">
-  <div class="row"><button class="btn primary" value="ok">시작하기</button></div>
-</form></dialog>
+<dialog id="dlg-login">
+  <div id="lg-1">
+    <h3>더나은 UI/UX부 챗봇</h3>
+    <p class="muted">누구신가요? 선택한 사람의 대화·사용량으로 진행됩니다.</p>
+    <div id="lg-members" class="members"></div>
+  </div>
+  <form id="lg-2" hidden>
+    <h3><span id="lg-name"></span>님</h3>
+    <p id="lg-hint" class="muted"></p>
+    <input id="lg-pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+    <div id="lg-err" class="form-err" hidden></div>
+    <div class="row"><button type="button" class="btn" id="lg-back">뒤로</button><button class="btn primary" id="lg-ok">확인</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-report" class="wide">
+  <form id="rp-form" method="dialog">
+    <h3>오류 신고</h3>
+    <p class="muted">무슨 일이 있었는지 편하게 적고 “AI로 정리”를 누르면 신고서 형태로 정리해 줍니다. 고친 뒤 제출하세요.</p>
+    <textarea id="rp-text" rows="3" maxlength="3000" placeholder="예: 파일을 올렸는데 답변이 안 나오고 빙글빙글만 돌았어요"></textarea>
+    <label class="chk"><input type="checkbox" id="rp-ctx" checked>지금 보고 있는 대화의 최근 내용도 신고서에 포함</label>
+    <div class="row left"><button type="button" class="btn" id="rp-ai">AI로 정리</button><span id="rp-msg" class="muted"></span></div>
+    <div class="rp-fields">
+      <input id="rp-title" maxlength="120" placeholder="제목">
+      <div class="two">
+        <select id="rp-cat"><option value="bug">오류·오작동</option><option value="quality">답변 품질</option><option value="feature">기능 요청</option><option value="other">기타</option></select>
+        <select id="rp-sev"><option value="low">심각도 낮음</option><option value="medium" selected>심각도 보통</option><option value="high">심각도 높음</option></select>
+      </div>
+      <textarea id="rp-body" rows="6" maxlength="4000" placeholder="정리된 내용 (직접 써도 됩니다)"></textarea>
+      <textarea id="rp-sug" rows="2" maxlength="200" placeholder="(선택) 앞으로 AI가 따를 지침 — 답변 품질 신고일 때 AI가 제안합니다"></textarea>
+    </div>
+    <div class="row"><button type="button" class="btn" id="rp-cancel">취소</button><button class="btn primary" id="rp-submit">제출</button></div>
+  </form>
+</dialog>
 
 <dialog id="dlg-usage"><form method="dialog">
   <h3>이번 기간 사용량</h3>
