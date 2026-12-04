@@ -294,3 +294,5 @@ dialog .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .badge.high{background:#5a2a24;color:#ffb4a8}.badge.medium{background:#54431d;color:#f0cf8a}
 .badge.open{background:#233a57;color:#a9c8f2}.badge.doing{background:#54431d;color:#f0cf8a}.badge.done{background:#244431;color:#a6dbb4}
 }
+.model-btn .eff{color:var(--faint);margin-left:6px}.model-btn .eff:not(:empty)::before{content:'·';margin-right:6px}
+#menu-model{min-width:260px}#menu-model .seg{margin:4px 8px 8px}

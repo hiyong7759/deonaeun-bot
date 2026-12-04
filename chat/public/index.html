@@ -85,17 +85,19 @@
               <div id="menu-plus" class="menu up" hidden role="menu">
                 <button type="button" class="mi" id="mi-attach"><svg class="i"><use href="#i-clip"/></svg>파일 또는 사진 추가</button>
                 <button type="button" class="mi" id="mi-search"><svg class="i"><use href="#i-globe"/></svg><span class="grow">웹 검색</span><span class="sw" id="sw-search"></span></button>
-                <div class="mi-sep"></div>
-                <div class="mi-label"><svg class="i"><use href="#i-brain"/></svg>생각 깊이</div>
-                <div id="effort-list" class="seg"></div>
               </div>
             </div>
             <input type="file" id="file" multiple hidden>
             <span id="tag-search" class="tag" hidden><svg class="i sm"><use href="#i-globe"/></svg>웹 검색</span>
             <span class="grow"></span>
             <div class="pop-anchor">
-              <button type="button" id="btn-model" class="model-btn" aria-haspopup="menu"><span id="model-label">모델</span><svg class="i sm"><use href="#i-down"/></svg></button>
-              <div id="menu-model" class="menu up right" hidden role="menu"></div>
+              <button type="button" id="btn-model" class="model-btn" aria-haspopup="menu"><span id="model-label">모델</span><span id="effort-label" class="eff"></span><svg class="i sm"><use href="#i-down"/></svg></button>
+              <div id="menu-model" class="menu up right" hidden role="menu">
+                <div id="model-list"></div>
+                <div class="mi-sep"></div>
+                <div class="mi-label"><svg class="i"><use href="#i-brain"/></svg>노력도 (생각 깊이)</div>
+                <div id="effort-list" class="seg"></div>
+              </div>
             </div>
             <button type="submit" id="btn-send" class="send" title="전송" disabled><svg class="i"><use href="#i-send"/></svg></button>
           </div>

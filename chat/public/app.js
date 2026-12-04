@@ -89,7 +89,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
 
 function renderModelMenu() {
-  const box = $('#menu-model'); box.innerHTML = '';
+  const box = $('#model-list'); box.innerHTML = '';
   for (const m of state.models) {
     const b = document.createElement('button'); b.type = 'button'; b.className = 'model-item' + (m.id === state.model ? ' on' : '');
     b.innerHTML = `<span class="mt"><div class="mn">${esc(m.label)}</div><div class="md2">${esc(m.desc)}</div></span><span class="ck">${ic('check')}</span>`;
@@ -102,9 +102,10 @@ function renderEffort() {
   const box = $('#effort-list'); box.innerHTML = '';
   for (const e of state.me?.efforts || ['low', 'medium', 'high', 'xhigh']) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = EFFORT_LABEL[e] || e; b.className = e === state.effort ? 'on' : '';
-    b.onclick = () => { state.effort = e; store.set('effort', e); renderEffort(); };
+    b.onclick = (ev) => { ev.stopPropagation(); state.effort = e; store.set('effort', e); renderEffort(); };
     box.appendChild(b);
   }
+  $('#effort-label').textContent = EFFORT_LABEL[state.effort] || '';
 }
 function renderSearch() {
   $('#sw-search').classList.toggle('on', state.search); $('#tag-search').hidden = !state.search; store.set('search', state.search ? '1' : '');
