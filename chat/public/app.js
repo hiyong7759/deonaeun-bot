@@ -7,7 +7,7 @@ const store = {
   set: (k, v) => { try { localStorage.setItem(k, v); } catch {} },
 };
 const state = { user: '', models: [], me: null, conv: null, convs: [], busy: false, atts: [], model: '', effort: 'high', search: false, board: { group: '', org: '', q: '', offset: 0, total: 0 } };
-const EFFORT_LABEL = { low: '얕게', medium: '보통', high: '깊게', xhigh: '최대' };
+const EFFORT_LABEL = { low: '빠르게', medium: '보통', high: '깊게', xhigh: '최대' };
 
 // ── 공통 ──────────────────────────────────────────────────────────────────
 const ic = (n, c = '') => `<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
@@ -65,10 +65,8 @@ function showView(v) {
   $('#view-board').hidden = v !== 'board';
   $('#view-reports').hidden = v !== 'reports';
   $('#nav-board').classList.toggle('active', v === 'board');
-  $('#nav-reports').classList.toggle('active', v === 'reports');
-  $('#nav-chats').classList.toggle('active', v === 'chat');
-  if (v === 'board') { $('#topic').textContent = '정보 게시판'; loadBoard(true); }
-  else if (v === 'reports') { $('#topic').textContent = '신고·개선'; loadReports(); }
+  if (v === 'board') { $('#topic').textContent = '공지 모아보기'; loadBoard(true); }
+  else if (v === 'reports') { $('#topic').textContent = '접수된 신고'; loadReports(); }
   else $('#topic').textContent = state.conv ? (state.convs.find((c) => c.id === state.conv)?.title || '') : '';
   if (isNarrow()) toggleSide(false);
 }
@@ -166,7 +164,7 @@ async function loadMe() {
 }
 function renderBadge() {
   const m = state.me; if (!m) return; const b = $('#usage-badge');
-  b.textContent = m.budget ? `이번 기간 ${usd(m.spent)} / $${m.budget}` : `이번 기간 ${usd(m.spent)}`;
+  b.textContent = m.budget ? `이번 달 ${usd(m.spent)} / $${m.budget}` : `이번 달 ${usd(m.spent)}`;
   b.classList.toggle('warn', m.budget > 0 && m.spent >= m.budget * 0.8);
 }
 async function refreshSpent() { try { const me = await api('/api/me'); state.me.spent = me.spent; renderBadge(); } catch {} }
@@ -400,7 +398,7 @@ async function loadBoard(reset) {
       el.innerHTML = `<div class="top"><span class="org">${esc(it.org || '')}</span><span>${esc(it.board || '')}</span><span>${esc(it.date || '')}</span></div>
         <a class="ttl" ${it.url ? `href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"` : ''}>${esc(it.title)}</a>
         ${it.summary ? `<div class="sum">${esc(it.summary.slice(0, 200))}</div>` : ''}
-        <div class="act"><button class="ghost">${ic('chat', 'sm')}채팅에 붙이기</button></div>`;
+        <div class="act"><button class="ghost">${ic('chat', 'sm')}이 내용으로 질문하기</button></div>`;
       $('.ghost', el).onclick = () => attachToChat(it);
       list.appendChild(el);
     }
@@ -435,7 +433,7 @@ function rpSay(role, text) {
 function rpCard() {
   const d = rp.draft, el = $('#rp-card'); el.hidden = !d; $('#rp-submit').disabled = !d || rp.busy;
   if (!d) return;
-  el.innerHTML = `<div class="top"><span class="badge ${d.severity}">${CAT[d.category]} · ${SEV[d.severity]}</span></div><div class="ttl">${esc(d.title)}</div><div class="rp-body">${esc(d.body)}</div>${d.suggestion ? `<div class="rp-sug">제안 지침: ${esc(d.suggestion)}</div>` : ''}`;
+  el.innerHTML = `<div class="top"><span class="badge ${d.severity}">${CAT[d.category]} · ${SEV[d.severity]}</span></div><div class="ttl">${esc(d.title)}</div><div class="rp-body">${esc(d.body)}</div>${d.suggestion ? `<div class="rp-sug">제안 규칙: ${esc(d.suggestion)}</div>` : ''}`;
 }
 function openReport() {
   rp.turns = []; rp.draft = null; rp.busy = false; $('#rp-chat').innerHTML = ''; rpCard();
@@ -488,12 +486,12 @@ async function loadReports() {
       el.innerHTML = `<div class="top"><span class="badge ${r.status}">${ST[r.status]}</span><span class="badge ${r.severity}">${CAT[r.category]} · ${SEV[r.severity]}</span><span>${esc(r.user)}</span><span>${esc(r.created_at.slice(0, 10))}</span></div>
         <div class="ttl">#${r.id} ${esc(r.title)}</div>
         <details><summary class="muted" style="cursor:pointer;margin-top:6px">내용 보기</summary><div class="rp-body">${esc(r.body)}</div></details>
-        ${r.suggestion ? `<div class="rp-sug">제안 지침: ${esc(r.suggestion)}${r.adopted ? ' <span class="badge done">채택됨</span>' : ''}</div>` : ''}
+        ${r.suggestion ? `<div class="rp-sug">제안 규칙: ${esc(r.suggestion)}${r.adopted ? ' <span class="badge done">추가됨</span>' : ''}</div>` : ''}
         ${r.resolution ? `<div class="rp-body">처리: ${esc(r.resolution)}</div>` : ''}
         <div class="rp-act"></div>`;
       const act = $('.rp-act', el);
       const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; act.appendChild(b); };
-      if (r.suggestion && !r.adopted) btn('지침으로 채택', async () => { try { await api(`/api/reports/${r.id}/adopt`, { method: 'POST' }); toast('채택했습니다. 이후 모든 대화에 반영됩니다.'); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); } });
+      if (r.suggestion && !r.adopted) btn('AI 규칙으로 추가', async () => { try { await api(`/api/reports/${r.id}/adopt`, { method: 'POST' }); toast('AI 규칙으로 추가했습니다. 이후 모든 대화에 적용됩니다.'); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); } });
       for (const [k, v] of Object.entries(ST)) if (k !== r.status) btn(v + '(으)로', async () => {
         const note = k === 'done' || k === 'wontfix' ? prompt('처리 내용을 한 줄로 남기세요. (선택)') : null;
         try { await api('/api/reports/' + r.id, { method: 'POST', json: { status: k, resolution: note || undefined } }); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); }
@@ -504,8 +502,8 @@ async function loadReports() {
     if (!d.guidelines.length) g.innerHTML = '<div class="empty-note">아직 없습니다.</div>';
     for (const x of d.guidelines) {
       const el = document.createElement('div'); el.className = 'item';
-      el.innerHTML = `<div class="rp-body" style="margin:0">${esc(x.text)}</div><div class="top" style="margin-top:6px"><span>신고 #${x.report_id ?? '-'} · ${esc(x.created_by)}</span></div><div class="rp-act"><button>해제</button></div>`;
-      $('button', el).onclick = async () => { if (!confirm('이 지침을 해제할까요?')) return; try { await api('/api/guidelines/' + x.id, { method: 'DELETE' }); loadReports(); } catch (e) { toast(e.message); } };
+      el.innerHTML = `<div class="rp-body" style="margin:0">${esc(x.text)}</div><div class="top" style="margin-top:6px"><span>신고 #${x.report_id ?? '-'} · ${esc(x.created_by)}</span></div><div class="rp-act"><button>규칙 빼기</button></div>`;
+      $('button', el).onclick = async () => { if (!confirm('이 규칙을 빼시겠어요?')) return; try { await api('/api/guidelines/' + x.id, { method: 'DELETE' }); loadReports(); } catch (e) { toast(e.message); } };
       g.appendChild(el);
     }
   } catch (e) { toast(e.message); }
@@ -516,7 +514,6 @@ function autosize() { const t = $('#input'); t.style.height = 'auto'; t.style.he
 
 function bind() {
   $('#btn-new').onclick = newChat;
-  $('#nav-chats').onclick = () => showView('chat');
   $('#nav-board').onclick = () => showView('board');
   $('#btn-collapse').onclick = () => toggleSide(false);
   $('#btn-open').onclick = () => toggleSide(true);
@@ -530,7 +527,7 @@ function bind() {
   $('#mi-usage').onclick = () => { closeMenus(); showUsage(); };
   $('#mi-report').onclick = () => { closeMenus(); openReport(); };
   $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
-  $('#nav-reports').onclick = () => showView('reports');
+  $('#mi-reports').onclick = () => { closeMenus(); showView('reports'); };
   $('#rp-new').onclick = () => openReport();
   $('#rp-cancel').onclick = () => $('#dlg-report').close();
   $('#rp-form').onsubmit = (e) => { e.preventDefault(); rpSend(); };

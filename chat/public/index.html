@@ -44,12 +44,10 @@
     </div>
     <nav class="side-nav">
       <button id="btn-new" class="nav-item accent"><span class="nav-ic"><svg class="i"><use href="#i-plus"/></svg></span>새 채팅</button>
-      <button id="nav-chats" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-chat"/></svg></span>채팅</button>
-      <button id="nav-board" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-board"/></svg></span>정보 게시판</button>
-      <button id="nav-reports" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-flag"/></svg></span>신고·개선<span id="rp-count" class="count" hidden></span></button>
+      <button id="nav-board" class="nav-item"><span class="nav-ic"><svg class="i"><use href="#i-board"/></svg></span>공지 모아보기</button>
     </nav>
     <div class="side-sec" id="sec-recent">
-      <div class="side-label">최근 항목</div>
+      <div class="side-label">최근 대화</div>
       <label class="side-search"><svg class="i"><use href="#i-search"/></svg><input id="conv-q" placeholder="채팅 검색" autocomplete="off"></label>
     </div>
     <div id="conv-list" class="conv-list"></div>
@@ -89,7 +87,7 @@
               <div id="menu-model" class="menu up right" hidden role="menu">
                 <div id="model-list"></div>
                 <div class="mi-sep"></div>
-                <div class="mi-label"><svg class="i"><use href="#i-brain"/></svg>노력도 (생각 깊이)</div>
+                <div class="mi-label"><svg class="i"><use href="#i-brain"/></svg>생각 깊이</div>
                 <div id="effort-list" class="seg"></div>
               </div>
             </div>
@@ -102,19 +100,19 @@
 
     <section id="view-reports" class="view" hidden>
       <div class="board-wrap">
-        <div class="rp-head"><h2 class="board-title">신고·개선</h2><button id="rp-new" class="btn primary">오류 신고하기</button></div>
-        <p class="board-sub">팀원이 올린 오류·개선 요청입니다. 답변 품질 신고는 AI가 제안한 지침을 채택하면 이후 모든 대화에 바로 반영됩니다.</p>
+        <div class="rp-head"><h2 class="board-title">접수된 신고</h2><button id="rp-new" class="btn primary">오류 신고하기</button></div>
+        <p class="board-sub">팀원이 올린 오류·불편 신고 목록입니다. 답변이 이상하다는 신고는 AI가 제안한 규칙을 “AI 규칙으로 추가”하면 이후 모든 대화에 바로 적용됩니다.</p>
         <div id="rp-filter" class="filter"></div>
         <div id="rp-list" class="board-list"></div>
-        <h3 class="rp-sub">채택한 추가 지침</h3>
+        <h3 class="rp-sub">AI 답변 규칙 (신고로 추가된 것)</h3>
         <div id="gl-list" class="board-list"></div>
       </div>
     </section>
 
     <section id="view-board" class="view" hidden>
       <div class="board-wrap">
-        <h2 class="board-title">정보 게시판</h2>
-        <p class="board-sub">수집된 공공·제도 소식을 모아 봅니다. 항목에서 바로 채팅으로 이어서 물어볼 수 있습니다.</p>
+        <h2 class="board-title">공지 모아보기</h2>
+        <p class="board-sub">충북혁신도시·공공기관·제도 관련 공지를 자동으로 모아 둔 목록입니다. 항목마다 “이 내용으로 질문하기”로 바로 물어볼 수 있습니다.</p>
         <label class="board-search"><svg class="i"><use href="#i-search"/></svg><input id="board-q" type="search" placeholder="제목·기관 검색" autocomplete="off"></label>
         <div id="board-filter" class="filter"></div>
         <div id="board-list" class="board-list"></div>
@@ -125,8 +123,9 @@
 </div>
 
 <div id="menu-user" class="menu user-menu" hidden role="menu">
-  <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>사용량 보기</button>
-  <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고</button>
+  <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>이번 달 AI 사용 비용</button>
+  <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고하기</button>
+  <button type="button" class="mi" id="mi-reports"><svg class="i"><use href="#i-board"/></svg><span class="grow">접수된 신고 보기</span><span id="rp-count" class="count" hidden></span></button>
   <button type="button" class="mi" id="mi-logout"><svg class="i"><use href="#i-logout"/></svg>로그아웃</button>
 </div>
 
@@ -147,7 +146,7 @@
 
 <dialog id="dlg-report" class="wide">
   <div class="rp-dlg">
-    <h3>오류·개선 신고</h3>
+    <h3>오류 신고</h3>
     <div id="rp-chat" class="rp-chat" aria-live="polite"></div>
     <div id="rp-card" class="rp-card" hidden></div>
     <label class="chk"><input type="checkbox" id="rp-ctx" checked>지금 보고 있는 대화의 최근 내용도 함께 전달</label>
@@ -160,7 +159,7 @@
 </dialog>
 
 <dialog id="dlg-usage"><form method="dialog">
-  <h3>이번 기간 사용량</h3>
+  <h3>이번 달 AI 사용 비용</h3>
   <div id="usage-body" class="muted">불러오는 중…</div>
   <div class="row"><button class="btn" value="close">닫기</button></div>
 </form></dialog>
