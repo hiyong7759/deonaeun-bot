@@ -108,7 +108,7 @@ function renderEffort() {
   $('#effort-label').textContent = EFFORT_LABEL[state.effort] || '';
 }
 function renderSearch() {
-  $('#sw-search').classList.toggle('on', state.search); $('#tag-search').hidden = !state.search; store.set('search', state.search ? '1' : '');
+  $('#sw-search').classList.toggle('on', state.search); $('#tag-search').hidden = !state.search; store.set('search2', state.search ? '1' : '0');
 }
 
 // ── 이름·메타·사용량 ──────────────────────────────────────────────────────
@@ -161,7 +161,7 @@ async function loadMe() {
   const want = store.get('model', me.defaultModel);
   state.model = me.models.some((m) => m.id === want) ? want : me.defaultModel;
   const e = store.get('effort', 'high'); state.effort = (me.efforts || []).includes(e) ? e : 'high';
-  state.search = !!store.get('search');
+  state.search = store.get('search2', '1') === '1';
   renderModelMenu(); renderEffort(); renderSearch(); renderBadge();
 }
 function renderBadge() {
