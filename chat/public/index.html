@@ -126,7 +126,7 @@
   <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>이번 달 AI 사용 비용</button>
   <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고하기</button>
   <button type="button" class="mi" id="mi-reports"><svg class="i"><use href="#i-board"/></svg><span class="grow">접수된 신고 보기</span><span id="rp-count" class="count" hidden></span></button>
-  <button type="button" class="mi" id="mi-logout"><svg class="i"><use href="#i-logout"/></svg>로그아웃</button>
+  <button type="button" class="mi" id="mi-logout"><svg class="i"><use href="#i-logout"/></svg>로그아웃하고 이 PC 흔적 지우기</button>
 </div>
 
 <dialog id="dlg-login">
@@ -139,6 +139,7 @@
     <h3><span id="lg-name"></span>님</h3>
     <p id="lg-hint" class="muted"></p>
     <input id="lg-pw" type="password" autocomplete="current-password" placeholder="비밀번호">
+    <label class="chk"><input type="checkbox" id="lg-remember">이 PC에서 로그인 유지 (공용 PC면 끄세요. 끄면 브라우저를 닫을 때 로그아웃됩니다)</label>
     <div id="lg-err" class="form-err" hidden></div>
     <div class="row"><button type="button" class="btn" id="lg-back">뒤로</button><button class="btn primary" id="lg-ok">확인</button></div>
   </form>

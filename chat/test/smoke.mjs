@@ -114,8 +114,12 @@ ok(r11.members.length === 4 && r11.members[0].name === '조용희' && !r11.membe
 let l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '아무개', password: 'abcdef1' }) }); ok(l.status === 400, '목록에 없는 이름은 거절');
 l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: '123' }) }); ok(l.status === 400, '처음 접속 비밀번호 6자 미만 거절');
 l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'pass-1234' }) });
-const ck = (l.headers.get('set-cookie') || ''); ok(l.status === 200 && /sid=[0-9a-f]{64}/.test(ck) && /HttpOnly/.test(ck) && /SameSite=Strict/.test(ck), '처음 접속 시 비밀번호 설정 + 세션 쿠키');
+const ck = (l.headers.get('set-cookie') || ''); ok(l.status === 200 && !/Max-Age/.test(ck) && /sid=[0-9a-f]{64}/.test(ck) && /HttpOnly/.test(ck) && /SameSite=Strict/.test(ck), '처음 접속 시 비밀번호 설정 + 세션 쿠키');
 const C = { cookie: ck.split(';')[0] };
+const lr = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'pass-1234', remember: true }) });
+ok(/Max-Age=7776000/.test(lr.headers.get('set-cookie') || ''), '로그인 유지를 켜면 90일 쿠키');
+const lo = await fetch(BASE + '/api/logout', { method: 'POST', headers: { cookie: (lr.headers.get('set-cookie') || '').split(';')[0] } });
+ok(/Max-Age=0/.test(lo.headers.get('set-cookie') || ''), '로그아웃하면 쿠키 삭제');
 let me = await (await fetch(BASE + '/api/me', { headers: C })).json(); ok(me.user === '조용희', '쿠키로 본인 확인');
 me = await (await fetch(BASE + '/api/me')).json(); ok(me.user === null && me.members.length === 4, '쿠키 없으면 로그인 필요');
 l = await fetch(BASE + '/api/login', { method: 'POST', headers: J, body: JSON.stringify({ name: '조용희', password: 'wrong-pass' }) }); ok(l.status === 401, '틀린 비밀번호 거절');

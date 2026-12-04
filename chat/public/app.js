@@ -137,7 +137,7 @@ function loginFlow() {
       e.preventDefault(); if (!chosen) return;
       $('#lg-ok').disabled = true;
       try {
-        const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: chosen.name, password: pw.value }) });
+        const res = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: chosen.name, password: pw.value, remember: $('#lg-remember').checked }) });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) { err.textContent = d.error || `실패(${res.status})`; err.hidden = false; pw.select(); }
         else { dlg.close(); loginWait = null; resolve(d.user); }
@@ -526,7 +526,10 @@ function bind() {
   $('#tag-search').onclick = () => { state.search = !state.search; renderSearch(); };
   $('#mi-usage').onclick = () => { closeMenus(); showUsage(); };
   $('#mi-report').onclick = () => { closeMenus(); openReport(); };
-  $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {} location.reload(); };
+  $('#mi-logout').onclick = async () => { closeMenus(); try { await fetch('/api/logout', { method: 'POST' }); } catch {}
+    try { localStorage.clear(); sessionStorage.clear(); } catch {}
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+    location.replace('/'); };
   $('#mi-reports').onclick = () => { closeMenus(); showView('reports'); };
   $('#rp-new').onclick = () => openReport();
   $('#rp-cancel').onclick = () => $('#dlg-report').close();

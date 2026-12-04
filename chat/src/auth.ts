@@ -3,7 +3,8 @@ import { json, type Env } from './util';
 export const DEFAULT_MEMBERS = ['조용희', '정동현', '최혜준', '김민수'];
 export const members = (env: Env) => (env.MEMBERS ? env.MEMBERS.split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_MEMBERS);
 
-const SESSION_DAYS = 90;
+const SESSION_DAYS = 90; // '로그인 유지'를 켰을 때
+const SHORT_HOURS = 12; // 켜지 않으면 브라우저를 닫을 때까지(서버에서도 최대 12시간)
 const MAX_FAIL = 5;
 const LOCK_MIN = 10;
 const enc = new TextEncoder();
@@ -51,7 +52,7 @@ export async function listMembers(env: Env): Promise<Response> {
 
 export async function login(req: Request, env: Env): Promise<Response> {
   let b: any; try { b = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
-  const name = String(b.name || ''), pw = String(b.password || '');
+  const name = String(b.name || ''), pw = String(b.password || ''), remember = b.remember === true;
   if (!members(env).includes(name)) return json({ error: '목록에 없는 이름입니다.' }, 400);
   if (pw.length > 200) return json({ error: '비밀번호가 너무 깁니다.' }, 400);
 
@@ -76,13 +77,13 @@ export async function login(req: Request, env: Env): Promise<Response> {
   await env.DB.prepare('DELETE FROM login_fail WHERE user = ?').bind(name).run();
 
   const tok = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const exp = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString();
+  const exp = new Date(Date.now() + (remember ? SESSION_DAYS * 86400_000 : SHORT_HOURS * 3600_000)).toISOString();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
     env.DB.prepare('INSERT INTO sessions (token_hash, user, expires_at, created_at) VALUES (?,?,?,?)').bind(await sha(tok), name, exp, now),
   ]);
   const secure = new URL(req.url).protocol === 'https:' ? '; Secure' : '';
-  return json({ ok: true, user: name, first: !u }, 200, { 'set-cookie': `sid=${tok}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure}` });
+  return json({ ok: true, user: name, first: !u }, 200, { 'set-cookie': `sid=${tok}; Path=/; HttpOnly; SameSite=Strict${remember ? `; Max-Age=${SESSION_DAYS * 86400}` : ''}${secure}` });
 }
 
 export async function logout(req: Request, env: Env): Promise<Response> {
