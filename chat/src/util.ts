@@ -28,6 +28,22 @@ function v4ToInt(ip: string): number | null {
   return n;
 }
 
+function v6ToBig(ip: string): bigint | null {
+  if (!/^[0-9a-f:]+$/.test(ip) || ip.split('::').length > 2) return null;
+  const [h, t] = ip.split('::');
+  const a = h ? h.split(':') : [], b = t ? t.split(':') : [];
+  const fill = ip.includes('::') ? 8 - a.length - b.length : 0;
+  if (ip.includes('::') && fill < 1) return null;
+  const parts = [...a, ...Array(fill).fill('0'), ...b];
+  if (parts.length !== 8) return null;
+  let n = 0n;
+  for (const g of parts) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    n = (n << 16n) | BigInt(parseInt(g, 16));
+  }
+  return n;
+}
+
 export function ipAllowed(ip: string | null, list: string | undefined): boolean {
   if (!ip || !list) return false; // 목록이 비면 아무도 못 들어온다(닫힌 상태가 기본)
   const want = ip.trim().toLowerCase();
@@ -40,6 +56,13 @@ export function ipAllowed(ip: string | null, list: string | undefined): boolean 
       if (base === null || cur === null || bits > 32) continue;
       const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
       if (((base & mask) >>> 0) === ((cur & mask) >>> 0)) return true;
+    }
+    const m6 = entry.match(/^([0-9a-f:]+)\/(\d{1,3})$/);
+    if (m6 && entry.includes(':')) {
+      const base = v6ToBig(m6[1]), cur = v6ToBig(want), bits = +m6[2];
+      if (base === null || cur === null || bits < 1 || bits > 128) continue;
+      const sh = BigInt(128 - bits);
+      if (base >> sh === cur >> sh) return true;
     }
   }
   return false;
