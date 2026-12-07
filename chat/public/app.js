@@ -16,7 +16,7 @@ const usd = (n) => (n < 0.01 && n > 0 ? '<$0.01' : '$' + (n || 0).toFixed(n >= 1
 const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
 const modelLabel = (id) => state.models.find((m) => m.id === id)?.label || id;
 function toast(msg, ms = 3200) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  const t = $('#toast'); t.textContent = msg; t.hidden = false; t.onclick = () => (t.hidden = true);
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
 }
 const headers = (extra = {}) => ({ ...extra });
@@ -362,34 +362,67 @@ async function upload(blob, name) {
   if (!res.ok) throw new Error(d?.error || `업로드 실패(${res.status})`);
   return d;
 }
+// ── 파일 크기·형식 안내 ──
+const MB = 1048576;
+const fmtMB = (n) => (n / MB).toFixed(n < 10 * MB ? 1 : 0) + 'MB';
+const HINT = {
+  pdfTooBig: (n) => `PDF가 ${fmtMB(n)}로 30MB를 넘어 올릴 수 없습니다.
+· 필요한 페이지만: 인쇄 → "PDF로 저장"에서 페이지 범위를 지정해 따로 저장
+· 스캔본이면: PDF 압축(이미지 해상도 150dpi 정도)으로 용량 줄이기
+· 내용이 글 위주면: 글만 복사해 붙여넣기(가장 저렴)`,
+  pdfBig: (n) => `PDF가 ${fmtMB(n)}입니다. 페이지마다 글과 이미지를 모두 읽어서 페이지가 많으면 비용이 큽니다.
+필요한 페이지만 따로 저장해 올리면 더 빠르고 저렴합니다.`,
+  textTooBig: (name) => `'${name}'의 글이 10MB를 넘어 올릴 수 없습니다.
+· 필요한 부분만 잘라서 올리기
+· 여러 파일로 나눠 대화를 나눠 진행하기
+· 표·데이터라면 필요한 열·행만 남겨 CSV로 저장하기`,
+  textBig: (name, chars) => `'${name}'이(가) 약 ${Math.round(chars / 10000)}만 자입니다. 대화가 이어질 때마다 다시 읽어서 비용이 계속 쌓입니다.
+필요한 부분만 남기면 더 정확하고 저렴합니다.`,
+  imageTooBig: `이미지를 줄여도 5MB가 넘습니다. 화면 캡처 범위를 줄이거나 JPG로 저장해 다시 올려 주세요.`,
+  unsupported: (name) => {
+    const ext = (name.match(/\.(\w+)$/) || [])[1]?.toLowerCase() || '';
+    const how = { hwp: '한글(HWP)은 "PDF로 저장" 또는 "다른 이름으로 저장 → DOCX"로 바꿔 올려 주세요.', hwpx: '한글(HWPX)은 "PDF로 저장"으로 바꿔 올려 주세요.', xlsx: '엑셀은 필요한 시트를 "CSV로 저장"해 올려 주세요.', xls: '엑셀은 필요한 시트를 "CSV로 저장"해 올려 주세요.', pptx: '파워포인트는 "PDF로 저장"해 올려 주세요.', ppt: '파워포인트는 "PDF로 저장"해 올려 주세요.', doc: '옛 Word(.doc)는 .docx 또는 PDF로 저장해 올려 주세요.', zip: '압축 파일은 풀어서 필요한 파일만 올려 주세요.' }[ext];
+    return `'${name}'은(는) 올릴 수 없는 형식입니다.\n${how || '올릴 수 있는 형식: PDF·이미지·Word(.docx)·텍스트(txt·md·csv 등)'}`;
+  },
+};
+const BIG_PDF = 10 * MB, BIG_TEXT_CHARS = 200_000;
+
 // 글은 메시지에 넣지 않고 Anthropic 에 파일로 올린다(대화 저장 한도에 걸리지 않게).
 async function uploadText(att, text, name) {
   const blob = new Blob([text], { type: 'text/plain' });
-  if (!text.trim()) throw new Error(`'${att.name}' 에 글자가 없습니다.`);
-  if (blob.size > 10 * 1048576) throw new Error(`'${att.name}' 이(가) 너무 큽니다(글자 기준 10MB 까지).`);
+  if (!text.trim()) throw new Error(`'${att.name}'에 글자가 없습니다.`);
+  if (blob.size > 10 * MB) throw new Error(HINT.textTooBig(att.name));
   const r = await upload(blob, name); att.kind = 'document'; att.fileId = r.fileId;
+  if (text.length > BIG_TEXT_CHARS) toast(HINT.textBig(att.name, text.length), 9000);
 }
 async function addFiles(files) {
   for (const f of files) {
-    if (state.atts.length >= 8) { toast('첨부는 8개까지입니다.'); break; }
+    if (state.atts.length >= 8) { toast('첨부는 한 번에 8개까지입니다.'); break; }
     const att = { name: f.name || '붙여넣은 이미지', kind: 'text', ready: false };
+    const lower = (f.name || '').toLowerCase();
+    const isPdf = f.type === 'application/pdf' || /\.pdf$/.test(lower);
+    // 올리기 전에 거를 수 있는 것은 바로 안내
+    if (isPdf && f.size > 30 * MB) { toast(HINT.pdfTooBig(f.size), 12000); continue; }
+    const isText = /\.svg$/.test(lower) || (TEXT_EXT.test(lower) && !f.type.startsWith('image/')) || f.type.startsWith('text/');
+    if (!/\.docx$/.test(lower) && !isText && !f.type.startsWith('image/') && !isPdf) { toast(HINT.unsupported(att.name), 10000); continue; }
     state.atts.push(att); renderChips();
     try {
-      const lower = (f.name || '').toLowerCase();
       if (/\.docx$/.test(lower)) {
         await loadMammoth(); const r = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
-        if (!r.value.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다.');
+        if (!r.value.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다. 이미지로 된 문서면 PDF로 저장해 올려 주세요.');
         await uploadText(att, r.value, att.name.replace(/\.docx$/i, '') + '.txt');
-      } else if (/\.svg$/.test(lower) || (TEXT_EXT.test(lower) && !f.type.startsWith('image/')) || f.type.startsWith('text/')) {
+      } else if (isText) {
         await uploadText(att, await f.text(), att.name);
       } else if (f.type.startsWith('image/')) {
-        const r = await upload(await downscale(f), att.name.replace(/\.\w+$/, '') + '.jpg'); att.kind = 'image'; att.fileId = r.fileId;
-      } else if (f.type === 'application/pdf' || /\.pdf$/.test(lower)) {
-        if (f.size > 30 * 1048576) throw new Error('PDF 는 30MB 까지입니다.');
+        const small = await downscale(f); // 긴 변 1600px JPG 로 자동 축소
+        if (small.size > 5 * MB) throw new Error(HINT.imageTooBig);
+        const r = await upload(small, att.name.replace(/\.\w+$/, '') + '.jpg'); att.kind = 'image'; att.fileId = r.fileId;
+      } else {
         const r = await upload(new Blob([f], { type: 'application/pdf' }), att.name); att.kind = 'document'; att.fileId = r.fileId;
-      } else throw new Error(`'${att.name}' 은(는) 지원하지 않는 형식입니다. (PDF·이미지·Word(.docx)·텍스트)`);
+        if (f.size > BIG_PDF) toast(HINT.pdfBig(f.size), 9000);
+      }
       att.ready = true;
-    } catch (e) { state.atts = state.atts.filter((x) => x !== att); toast(e.message, 5000); }
+    } catch (e) { state.atts = state.atts.filter((x) => x !== att); toast(e.message, 10000); }
     renderChips();
   }
 }

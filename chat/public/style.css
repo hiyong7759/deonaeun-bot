@@ -314,3 +314,4 @@ dialog.wide{overflow:hidden}
 .rp-dlg .rp-chat{flex:1;min-height:80px;max-height:none}
 .rp-dlg .rp-card{flex:none;max-height:34%;overflow:auto}
 .rp-dlg .chk,.rp-dlg .rp-input,.rp-dlg .row{flex:none}
+.toast{white-space:pre-line;max-width:min(560px,92vw);line-height:1.6;cursor:pointer}
