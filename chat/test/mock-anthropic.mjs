@@ -79,6 +79,11 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
+  if (req.method === 'POST' && /^\/v1\/claude_code\/routines\/[^/]+\/fire$/.test(url.pathname)) {
+    fs.appendFileSync(LOG, JSON.stringify({ path: req.url, fire: true, auth: req.headers.authorization, beta: req.headers['anthropic-beta'], body: JSON.parse(raw.toString()) }) + '\n');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ type: 'routine_fire', claude_code_session_id: 'session_mock', claude_code_session_url: 'https://claude.ai/code/session_mock' }));
+  }
   if (req.method === 'POST' && url.pathname === '/v1/files') {
     fs.appendFileSync(LOG, JSON.stringify({ path: req.url, bytes: raw.length, ct: req.headers['content-type']?.slice(0, 40) }) + '\n');
     res.writeHead(200, { 'content-type': 'application/json' });

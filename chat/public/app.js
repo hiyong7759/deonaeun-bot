@@ -540,7 +540,7 @@ async function openPrefs() {
 // ── 신고·개선 ─────────────────────────────────────────────────────────────
 const CAT = { bug: '오류', quality: '답변 품질', feature: '기능 요청', other: '기타' };
 const SEV = { low: '낮음', medium: '보통', high: '높음' };
-const ST = { open: '접수', doing: '처리 중', done: '해결', wontfix: '보류' };
+const ST = { open: '접수', doing: '처리 중', needinfo: '보완 요청', done: '해결', wontfix: '보류' };
 const clientInfo = () => `${navigator.userAgent.slice(0, 160)} / 화면 ${innerWidth}x${innerHeight} / 모델 ${modelLabel(state.model)} / 생각 ${state.effort} / 웹검색 ${state.search ? '켬' : '끔'}`;
 const rp = { turns: [], draft: null, busy: false };
 function rpSay(role, text) {
@@ -583,8 +583,11 @@ async function submitReport() {
 }
 async function refreshReportCount() {
   try {
-    const d = await api('/api/reports?status=open'); const n = d.reports.length; const el = $('#rp-count');
-    el.hidden = !n; el.textContent = n;
+    const d = await api('/api/reports'); const el = $('#rp-count');
+    const mine = d.reports.filter((r) => r.status === 'needinfo' && r.user === state.me?.user).length;
+    const n = d.reports.filter((r) => r.status === 'open').length + mine;
+    el.hidden = !n; el.textContent = n; el.classList.toggle('warn', mine > 0);
+    if (mine && !state.rpNoticed) { state.rpNoticed = true; toast(`내 신고 ${mine}건에 AI가 보완을 요청했습니다. 메뉴 > 접수된 신고 보기에서 답해 주세요.`, 6000); }
   } catch {}
 }
 state.rp = { status: '' };
@@ -604,8 +607,14 @@ async function loadReports() {
         <div class="ttl">#${r.id} ${esc(r.title)}</div>
         <details><summary class="muted" style="cursor:pointer;margin-top:6px">내용 보기</summary><div class="rp-body">${esc(r.body)}</div></details>
         ${r.suggestion ? `<div class="rp-sug">제안 규칙: ${esc(r.suggestion)}${r.adopted ? ' <span class="badge done">추가됨</span>' : ''}</div>` : ''}
-        ${r.resolution ? `<div class="rp-body">처리: ${esc(r.resolution)}</div>` : ''}
+        ${r.resolution ? `<div class="rp-body${r.status === 'needinfo' ? ' rp-ask' : ''}">${r.status === 'needinfo' ? 'AI가 더 알려 달라고 합니다: ' : '처리: '}${esc(r.resolution)}</div>` : ''}
+        ${r.status === 'needinfo' && r.user === state.me?.user ? `<div class="rp-fu"><textarea rows="3" maxlength="2000" placeholder="위 질문에 답해 주세요. 언제·어디서·무엇을 눌렀을 때·어떤 화면/메시지가 나왔는지 적으면 빨리 고칠 수 있습니다."></textarea><button class="btn primary" type="button">보완해서 다시 보내기</button></div>` : ''}
         <div class="rp-act"></div>`;
+      const fu = $('.rp-fu', el);
+      if (fu) $('button', fu).onclick = async () => {
+        const text = $('textarea', fu).value.trim(); if (!text) return;
+        try { await api(`/api/reports/${r.id}/followup`, { method: 'POST', json: { text } }); toast('보완 내용을 보냈습니다. AI가 다시 살펴봅니다.'); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); }
+      };
       const act = $('.rp-act', el);
       const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; act.appendChild(b); };
       if (r.suggestion && !r.adopted) btn('AI 규칙으로 추가', async () => { try { await api(`/api/reports/${r.id}/adopt`, { method: 'POST' }); toast('AI 규칙으로 추가했습니다. 이후 모든 대화에 적용됩니다.'); loadReports(); refreshReportCount(); } catch (e) { toast(e.message); } });

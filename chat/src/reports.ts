@@ -1,10 +1,10 @@
 import { client, spendSince, budgetInfo } from './chat';
 import { estimateCost, modelById } from './models';
-import { json, type Env } from './util';
+import { json, TEST_USER, type Env } from './util';
 
 const CATS = ['bug', 'quality', 'feature', 'other'] as const;
 const SEVS = ['low', 'medium', 'high'] as const;
-const STATUSES = ['open', 'doing', 'done', 'wontfix'] as const;
+const STATUSES = ['open', 'doing', 'needinfo', 'done', 'wontfix'] as const;
 const DRAFT_MODEL = 'claude-haiku-5-5';
 const MAX_GUIDELINES = 10;
 
@@ -87,7 +87,30 @@ export async function draftReport(req: Request, env: Env, user: string): Promise
   }
 }
 
-export async function submitReport(req: Request, env: Env, user: string): Promise<Response> {
+/** 신고 1건마다 접수 에이전트(Claude Code 예약 작업)를 한 번 깨운다. 신고 번호만 보내고 내용은 에이전트가 API 로 읽는다. */
+export async function fireAgent(env: Env, id: number, kind: 'new' | 'followup'): Promise<void> {
+  if (!env.AGENT_FIRE_URL || !env.AGENT_FIRE_TOKEN) return;
+  try {
+    const res = await fetch(env.AGENT_FIRE_URL, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.AGENT_FIRE_TOKEN}`,
+        'anthropic-beta': 'experimental-cc-routine-2026-04-01',
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ text: `신고 #${id} (${kind === 'new' ? '새 신고' : '신고자가 보완함'})` }),
+    });
+    const d: any = await res.json().catch(() => null);
+    const url = res.ok && typeof d?.claude_code_session_url === 'string' ? d.claude_code_session_url : null;
+    await env.DB.prepare('UPDATE reports SET agent_url = COALESCE(?, agent_url), agent_at = ? WHERE id = ?')
+      .bind(url, res.ok ? new Date().toISOString() : `실패 ${res.status}`, id).run();
+  } catch (e) {
+    await env.DB.prepare('UPDATE reports SET agent_at = ? WHERE id = ?').bind('실패', id).run();
+  }
+}
+
+export async function submitReport(req: Request, env: Env, ctx: ExecutionContext, user: string): Promise<Response> {
   let b: any; try { b = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
   const title = clip(b.title, 120), body = clip(b.body, 4000);
   if (!title || !body) return json({ error: '제목과 내용을 입력하세요.' }, 400);
@@ -97,32 +120,55 @@ export async function submitReport(req: Request, env: Env, user: string): Promis
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports WHERE user = ? AND created_at >= ?').bind(user, since).first<{ n: number }>();
   if ((n?.n || 0) >= 20) return json({ error: '하루 신고 한도(20건)를 넘었습니다.' }, 429);
 
-  const ctx: Record<string, unknown> = { client: clip(b.clientInfo, 600) };
+  const ctxInfo: Record<string, unknown> = { client: clip(b.clientInfo, 600) };
   if (b.includeContext && b.conversationId) {
     const c = await recentConversation(env, user, String(b.conversationId));
-    if (c) ctx.conversation = c;
+    if (c) ctxInfo.conversation = c;
   }
-  if (b.model) ctx.model = clip(b.model, 60);
+  if (b.model) ctxInfo.model = clip(b.model, 60);
   const now = new Date().toISOString();
   const r = await env.DB.prepare('INSERT INTO reports (user, category, severity, title, body, suggestion, context, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
-    .bind(user, category, severity, title, body, clip(b.suggestion, 200) || null, JSON.stringify(ctx), now, now).run();
-  return json({ ok: true, id: r.meta.last_row_id });
+    .bind(user, category, severity, title, body, clip(b.suggestion, 200) || null, JSON.stringify(ctxInfo), now, now).run();
+  const id = Number(r.meta.last_row_id);
+  ctx.waitUntil(fireAgent(env, id, 'new'));
+  return json({ ok: true, id });
 }
 
 export async function listReports(url: URL, env: Env): Promise<Response> {
   const st = url.searchParams.get('status');
   const where = st && (STATUSES as readonly string[]).includes(st) ? 'WHERE status = ?' : '';
-  const q = env.DB.prepare(`SELECT id, user, category, severity, title, body, suggestion, status, resolution, adopted, created_at FROM reports ${where} ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'doing' THEN 1 ELSE 2 END, id DESC LIMIT 100`);
+  const q = env.DB.prepare(`SELECT id, user, category, severity, title, body, suggestion, status, resolution, adopted, created_at FROM reports ${where} ORDER BY CASE status WHEN 'needinfo' THEN 0 WHEN 'open' THEN 1 WHEN 'doing' THEN 2 ELSE 3 END, id DESC LIMIT 100`);
   const rows = where ? await q.bind(st).all() : await q.all();
   const g = await env.DB.prepare('SELECT id, text, report_id, created_by FROM guidelines WHERE active = 1 ORDER BY id DESC').all();
   return json({ reports: rows.results, guidelines: g.results });
+}
+
+/** 신고 1건 전체(첨부한 대화 일부 포함). 신고자 본인과 접수 에이전트만 본다. */
+export async function getReport(env: Env, user: string, id: number): Promise<Response> {
+  const r = await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(id).first<any>();
+  if (!r || (user !== r.user && user !== TEST_USER)) return json({ error: '신고를 찾을 수 없습니다.' }, 404);
+  return json({ report: { ...r, context: r.context ? JSON.parse(r.context) : null } });
+}
+
+/** 신고자가 보완 요청에 답한다: 내용에 덧붙이고 다시 접수 상태로 돌린 뒤 에이전트를 다시 깨운다. */
+export async function followupReport(req: Request, env: Env, ctx: ExecutionContext, user: string, id: number): Promise<Response> {
+  let b: any; try { b = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
+  const text = clip(b.text, 2000);
+  if (!text) return json({ error: '보완할 내용을 입력하세요.' }, 400);
+  const r = await env.DB.prepare('SELECT user, body FROM reports WHERE id = ?').bind(id).first<{ user: string; body: string }>();
+  if (!r || r.user !== user) return json({ error: '본인 신고만 보완할 수 있습니다.' }, 404);
+  const now = new Date().toISOString();
+  const body = `${r.body}\n\n[보완 ${now.slice(0, 16).replace('T', ' ')}] ${text}`.slice(-8000);
+  await env.DB.prepare("UPDATE reports SET body = ?, status = 'open', updated_at = ? WHERE id = ?").bind(body, now, id).run();
+  ctx.waitUntil(fireAgent(env, id, 'followup'));
+  return json({ ok: true });
 }
 
 export async function updateReport(req: Request, env: Env, user: string, id: number): Promise<Response> {
   let b: any; try { b = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
   if (!(STATUSES as readonly string[]).includes(b.status)) return json({ error: '상태 값이 올바르지 않습니다.' }, 400);
   const r = await env.DB.prepare('UPDATE reports SET status = ?, resolution = COALESCE(?, resolution), updated_at = ? WHERE id = ?')
-    .bind(b.status, b.resolution ? `${clip(b.resolution, 600)} (${user})` : null, new Date().toISOString(), id).run();
+    .bind(b.status, b.resolution ? `${clip(b.resolution, 1500)} (${user === TEST_USER ? 'AI 담당' : user})` : null, new Date().toISOString(), id).run();
   return r.meta.changes ? json({ ok: true }) : json({ error: '신고를 찾을 수 없습니다.' }, 404);
 }
 

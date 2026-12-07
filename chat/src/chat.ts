@@ -9,7 +9,8 @@ const MAX_INLINE_CHARS = 400_000;
 const FILE_EXPIRE_SEC = 90 * 86400;
 const MAX_ROW_BYTES = 1_500_000;
 
-const DEFAULT_SYSTEM = `당신은 공공기관 웹서비스 구축·운영(SI/SM) 업무를 하는 UI/UX·웹기획 부서의 업무 도우미입니다.
+const DEFAULT_SYSTEM = `IMPORTANT: Write ALL of your thinking/reasoning in Korean (한국어). Never think in English, even briefly.
+당신은 공공기관 웹서비스 구축·운영(SI/SM) 업무를 하는 UI/UX·웹기획 부서의 업무 도우미입니다.
 - 생각(추론) 과정도 한국어로 합니다. 한국어로 답합니다. 결론을 먼저 말하고 근거를 짧게 붙입니다.
 - 확인되지 않은 것은 추측이라고 밝히고, 사실과 구분합니다.
 - 표·목록은 내용이 실제로 표·목록일 때만 씁니다.`;
@@ -174,7 +175,7 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   // D1 한 행은 2MB 까지라, 넘으면 답을 받고도 저장에 실패한다 → 보내기 전에 막는다
   if (enc.encode(JSON.stringify(userBlocks)).byteLength > MAX_ROW_BYTES) return json({ error: '첨부한 글이 너무 깁니다. 파일을 나누거나 줄여서 보내 주세요(한 번에 약 1.5MB).' }, 413);
 
-  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}${await personalText(env, user)}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
+  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}${await personalText(env, user)}\n오늘 날짜: ${kstDateString()} (한국시간)\n\n[언어] 생각(thinking) 과정과 답변 모두 한국어로만 쓴다. Your thinking must be in Korean only.` }];
   const tools = body.webSearch ? [{ type: info.searchTool, name: 'web_search', max_uses: 5 }] : undefined;
   const betas = info.fallback ? ['server-side-fallback-2026-07-01'] : [];
 

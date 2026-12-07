@@ -3,7 +3,7 @@ import { getPrefs, putPrefs, budgetInfo, defaultModel, deleteConversation, enabl
 import { ingest, listItems } from './board';
 import { EFFORTS } from './models';
 import { currentUser, listMembers, login, logout, members } from './auth';
-import { adoptSuggestion, draftReport, listReports, removeGuideline, submitReport, updateReport } from './reports';
+import { adoptSuggestion, draftReport, followupReport, getReport, listReports, removeGuideline, submitReport, updateReport } from './reports';
 import { ipAllowed, isTester, json, type Env } from './util';
 
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -77,10 +77,11 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
       if (url.pathname === '/api/board' && req.method === 'GET') return listItems(url, env);
 
       if (url.pathname === '/api/report/draft' && req.method === 'POST') return draftReport(req, env, user);
-      if (url.pathname === '/api/reports' && req.method === 'POST') return submitReport(req, env, user);
+      if (url.pathname === '/api/reports' && req.method === 'POST') return submitReport(req, env, ctx, user);
       if (url.pathname === '/api/reports' && req.method === 'GET') return listReports(url, env);
-      const rm = url.pathname.match(/^\/api\/reports\/(\d+)(\/adopt)?$/);
-      if (rm && req.method === 'POST') return rm[2] ? adoptSuggestion(env, user, +rm[1]) : updateReport(req, env, user, +rm[1]);
+      const rm = url.pathname.match(/^\/api\/reports\/(\d+)(\/adopt|\/followup)?$/);
+      if (rm && req.method === 'GET' && !rm[2]) return getReport(env, user, +rm[1]);
+      if (rm && req.method === 'POST') return rm[2] === '/adopt' ? adoptSuggestion(env, user, +rm[1]) : rm[2] === '/followup' ? followupReport(req, env, ctx, user, +rm[1]) : updateReport(req, env, user, +rm[1]);
       const gm = url.pathname.match(/^\/api\/guidelines\/(\d+)$/);
       if (gm && req.method === 'DELETE') return removeGuideline(env, +gm[1]);
 

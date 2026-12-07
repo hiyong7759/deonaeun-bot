@@ -162,6 +162,28 @@ await chat({ message: '지침 해제 확인' });
 ok(!JSON.stringify(mockReqs().filter((q) => q.body?.stream).at(-1).body.system).includes('표는 꼭 필요할 때만'), '해제하면 프롬프트에서 빠짐');
 let st = await fetch(BASE + `/api/reports/${sid}`, { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ status: 'bogus' }) }); ok(st.status === 400, '잘못된 상태 거절');
 
+console.log('13) 신고 접수 에이전트·보완 요청');
+const fires = () => mockReqs().filter((q) => q.fire);
+await new Promise((r) => setTimeout(r, 500));
+ok(fires().some((q) => q.body.text.startsWith(`신고 #${sid} (새 신고)`) && q.auth === 'Bearer local-agent-token' && q.beta === 'experimental-cc-routine-2026-04-01'), '신고가 들어오면 접수 에이전트를 바로 깨움(신고 번호만 보냄)');
+ok(!fires().some((q) => JSON.stringify(q.body).includes(d.body.slice(0, 10))), '에이전트 호출에 신고 내용은 안 실음');
+const TB = { authorization: 'Bearer ' + 't'.repeat(40) };
+let one = await fetch(BASE + `/api/reports/${sid}`, { headers: TB }); let oj = await one.json();
+ok(one.status === 200 && oj.report.id === sid && oj.report.context?.client === 'UA test' && oj.report.agent_url === 'https://claude.ai/code/session_mock', '에이전트는 신고 전체(첨부 정보 포함)를 읽음 + 세션 주소 기록');
+ok((await fetch(BASE + `/api/reports/${sid}`, { headers: H })).status === 200, '신고자 본인도 읽음');
+ok((await fetch(BASE + `/api/reports/${sid}`, { headers: { 'x-user-name': encodeURIComponent('다른사람') } })).status === 404, '다른 팀원은 상세(첨부 대화) 못 읽음');
+st = await fetch(BASE + `/api/reports/${sid}`, { method: 'POST', headers: { ...TB, ...J }, body: JSON.stringify({ status: 'needinfo', resolution: '어느 화면에서 어떤 파일을 올렸는지 알려 주세요.' }) });
+rl = await (await fetch(BASE + '/api/reports', { headers: H })).json();
+const rr = rl.reports.find((x) => x.id === sid);
+ok(st.status === 200 && rr.status === 'needinfo' && rr.resolution.includes('(AI 담당)'), '원인 못 찾으면 보완 요청 + 이유 피드백');
+ok((await fetch(BASE + `/api/reports/${sid}/followup`, { method: 'POST', headers: { 'x-user-name': encodeURIComponent('다른사람'), ...J }, body: JSON.stringify({ text: '끼어들기' }) })).status === 404, '남의 신고는 보완 못 함');
+const n0 = fires().length;
+st = await fetch(BASE + `/api/reports/${sid}/followup`, { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ text: '채팅 화면에서 PDF 올렸을 때입니다' }) });
+await new Promise((r) => setTimeout(r, 500));
+oj = await (await fetch(BASE + `/api/reports/${sid}`, { headers: H })).json();
+ok(st.status === 200 && oj.report.status === 'open' && oj.report.body.includes('[보완') && oj.report.body.includes('PDF 올렸을 때'), '신고자가 보완하면 내용에 덧붙고 다시 접수');
+ok(fires().length === n0 + 1 && fires().at(-1).body.text.includes('보완'), '보완하면 에이전트를 다시 깨움');
+
 console.log('12) 중단·다시 생성·수정·개인 지침·1시간 캐시');
 const streamReqs = () => mockReqs().filter((q) => q.body?.stream);
 let c12 = await chat({ message: '첫 질문입니다' });

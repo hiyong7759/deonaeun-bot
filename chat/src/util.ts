@@ -12,6 +12,8 @@ export interface Env {
   DAILY_USER_LIMIT_USD?: string;
   SYSTEM_PROMPT?: string;
   MEMBERS?: string; // 쉼표로 구분한 팀원 이름
+  AGENT_FIRE_URL?: string; // 신고 접수 에이전트(Claude Code 예약 작업) /fire 주소
+  AGENT_FIRE_TOKEN?: string; // 그 작업의 API 트리거 토큰
   TEST_TOKEN?: string; // 자동 점검용. Authorization: Bearer <값> 이면 허용 IP 밖에서도 '테스트봇'으로 접속
 }
 

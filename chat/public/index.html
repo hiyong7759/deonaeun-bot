@@ -128,7 +128,7 @@
 </div>
 
 <div id="menu-user" class="menu user-menu" hidden role="menu">
-  <button type="button" class="mi" id="mi-prefs"><svg class="i"><use href="#i-pen"/></svg>내 답변 스타일</button>
+  <button type="button" class="mi" id="mi-prefs"><svg class="i"><use href="#i-pen"/></svg>내 시스템 프롬프트</button>
   <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>이번 달 AI 사용 비용</button>
   <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고하기</button>
   <button type="button" class="mi" id="mi-reports"><svg class="i"><use href="#i-board"/></svg><span class="grow">접수된 신고 보기</span><span id="rp-count" class="count" hidden></span></button>
@@ -166,8 +166,8 @@
 </dialog>
 
 <dialog id="dlg-prefs" class="wide"><form id="prefs-form" method="dialog">
-  <h3>내 답변 스타일</h3>
-  <p class="muted">여기 적은 내용은 내 모든 대화에 적용됩니다. 매번 앞에 붙여 쓰던 요청을 적어 두세요.</p>
+  <h3>내 시스템 프롬프트</h3>
+  <p class="muted">여기 적은 내용은 나에게만, 내 모든 대화에 적용됩니다(팀 공통 지침 뒤에 붙습니다). 역할·말투·답변 형식처럼 매번 앞에 붙여 쓰던 요청을 적어 두세요.</p>
   <textarea id="prefs-text" rows="7" maxlength="1500" placeholder="예)
 - 결론부터 3줄 이내로 답해 줘
 - 공공기관 보고서 말투(개조식)로 써 줘
