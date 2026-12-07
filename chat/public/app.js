@@ -173,9 +173,10 @@ async function showUsage() {
   const dlg = $('#dlg-usage'), body = $('#usage-body'); body.textContent = '불러오는 중…'; dlg.showModal();
   try {
     const u = await api('/api/usage');
-    const rows = (a, k) => a.map((r) => `<tr><td>${esc(k === 'model' ? modelLabel(r.model) : r.user)}</td><td>${r.n}회</td><td>${usd(r.cost)}</td></tr>`).join('') || '<tr><td colspan="3">기록 없음</td></tr>';
+    const rows = (a, k) => a.map((r) => `<tr><td>${esc(k === 'model' ? modelLabel(r.model) : r.user === u.tester?.name ? 'AI 자동 점검' : r.user)}</td><td>${r.n}회</td><td>${usd(r.cost)}</td></tr>`).join('') || '<tr><td colspan="3">기록 없음</td></tr>';
     body.innerHTML = `<div>합계 <b>${usd(u.total)}</b>${u.budget ? ` / $${u.budget}` : ''} <span class="muted">(${esc(u.since.slice(0, 10))} 이후, 추정치)</span></div>
       <h4>사용자별</h4><table class="u">${rows(u.byUser, 'user')}</table>
+      ${u.tester ? `<div class="muted">AI 자동 점검: 오늘 ${usd(u.tester.today)} / 하루 한도 $${u.tester.dailyLimit}</div>` : ''}
       <h4>모델별</h4><table class="u">${rows(u.byModel, 'model')}</table>
       <div class="muted">실제 청구액은 Anthropic 콘솔에서 확인하세요.</div>`;
   } catch (e) { body.textContent = e.message; }

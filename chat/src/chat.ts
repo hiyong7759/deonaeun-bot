@@ -360,7 +360,8 @@ export async function usageReport(env: Env) {
   const total = await spendSince(env, b.since);
   const byUser = await env.DB.prepare('SELECT user, COUNT(*) AS n, SUM(cost_usd) AS cost FROM usage WHERE created_at >= ? GROUP BY user ORDER BY cost DESC').bind(b.since).all();
   const byModel = await env.DB.prepare('SELECT model, COUNT(*) AS n, SUM(cost_usd) AS cost FROM usage WHERE created_at >= ? GROUP BY model ORDER BY cost DESC').bind(b.since).all();
-  return json({ since: b.since, budget: b.budget, total, byUser: byUser.results, byModel: byModel.results });
+  const tester = { name: TEST_USER, today: await spendSince(env, kstDayStart(), TEST_USER), dailyLimit: TEST_DAILY_USD };
+  return json({ since: b.since, budget: b.budget, total, byUser: byUser.results, byModel: byModel.results, tester });
 }
 
 export { modelById };
