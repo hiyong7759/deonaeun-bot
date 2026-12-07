@@ -91,7 +91,7 @@ function friendly(e: InstanceType<typeof Anthropic.APIError>): string {
 
 // ── 대화 ──────────────────────────────────────────────────────────────────
 interface Attachment { name: string; kind: 'text' | 'image' | 'document'; text?: string; fileId?: string }
-interface ChatBody { conversationId?: string; message: string; attachments?: Attachment[]; model?: string; effort?: string; webSearch?: boolean }
+interface ChatBody { conversationId?: string; message: string; attachments?: Attachment[]; model?: string; effort?: string; webSearch?: boolean; replace?: 'regenerate' | 'edit' }
 
 const enc = new TextEncoder();
 
@@ -99,9 +99,12 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   let body: ChatBody;
   try { body = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
 
-  const message = String(body.message || '').trim();
-  const atts = Array.isArray(body.attachments) ? body.attachments.slice(0, 8) : [];
-  if (!message && !atts.length) return json({ error: '내용이 비어 있습니다.' }, 400);
+  const replace = body.replace === 'regenerate' || body.replace === 'edit' ? body.replace : null;
+  let message = String(body.message || '').trim();
+  let atts = Array.isArray(body.attachments) ? body.attachments.slice(0, 8) : [];
+  if (replace && !body.conversationId) return json({ error: '대화를 찾을 수 없습니다.' }, 404);
+  if (replace === 'edit' && !message) return json({ error: '수정할 질문을 입력하세요.' }, 400);
+  if (!replace && !message && !atts.length) return json({ error: '내용이 비어 있습니다.' }, 400);
   if (message.length > 200_000) return json({ error: '메시지가 너무 깁니다.' }, 413);
 
   const allowed = enabledModels(env);
@@ -122,41 +125,55 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   let convId = body.conversationId || '';
   let history: { role: string; content: any }[] = [];
   let isNew = true;
+  let replaceFrom = 0; // 다시 생성·수정: 이 id 부터(마지막 질문과 그 답) 지우고 새로 저장
+  let userBlocks: any[] = [];
   if (convId) {
     const conv = await env.DB.prepare('SELECT id FROM conversations WHERE id = ? AND user = ?').bind(convId, user).first();
     if (!conv) return json({ error: '대화를 찾을 수 없습니다.' }, 404);
     isNew = false;
-    const rows = await env.DB.prepare('SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id').bind(convId).all<{ role: string; content: string }>();
-    history = rows.results.map((r) => ({ role: r.role, content: JSON.parse(r.content) }));
+    const rows = (await env.DB.prepare('SELECT id, role, content, meta FROM messages WHERE conversation_id = ? ORDER BY id').bind(convId).all<{ id: number; role: string; content: string; meta: string | null }>()).results;
+    let cut = rows.length;
+    if (replace) {
+      cut = rows.map((r) => r.role).lastIndexOf('user');
+      if (cut < 0) return json({ error: '다시 보낼 질문이 없습니다.' }, 400);
+      const last = rows[cut];
+      replaceFrom = last.id;
+      const blocks = JSON.parse(last.content) as any[];
+      const meta = last.meta ? JSON.parse(last.meta) : {};
+      atts = meta.attachments || [];
+      if (replace === 'regenerate') { userBlocks = blocks; message = String(meta.text || ''); }
+      else userBlocks = [...(blocks.at(-1)?.type === 'text' ? blocks.slice(0, -1) : blocks), { type: 'text', text: message }];
+    }
+    history = rows.slice(0, cut).map((r) => ({ role: r.role, content: JSON.parse(r.content) }));
   } else {
     convId = crypto.randomUUID();
   }
 
-  // 첨부 파일은 본인이 올린 것만 쓸 수 있다
-  const fids = [...new Set(atts.filter((a) => a.fileId).map((a) => String(a.fileId)))];
-  if (fids.length) {
-    const own = await env.DB.prepare(`SELECT file_id FROM uploads WHERE user = ? AND file_id IN (${fids.map(() => '?').join(',')})`).bind(user, ...fids).all<{ file_id: string }>();
-    if (own.results.length !== fids.length) return json({ error: '첨부 파일을 찾을 수 없습니다. 다시 올려 주세요.' }, 400);
-  }
-
-  // 사용자 메시지 블록: 첨부 → 질문 순
-  const userBlocks: any[] = [];
-  for (const a of atts) {
-    if (a.kind === 'text') {
-      const t = String(a.text || '');
-      if (t.length > MAX_INLINE_CHARS) return json({ error: `'${a.name}' 이(가) 너무 깁니다(최대 ${MAX_INLINE_CHARS.toLocaleString()}자).` }, 413);
-      userBlocks.push({ type: 'text', text: `<attachment name="${String(a.name).replace(/"/g, "'")}">\n${t}\n</attachment>` });
-    } else if (a.fileId && (a.kind === 'image' || a.kind === 'document')) {
-      userBlocks.push(a.kind === 'image'
-        ? { type: 'image', source: { type: 'file', file_id: a.fileId } }
-        : { type: 'document', source: { type: 'file', file_id: a.fileId }, title: String(a.name).slice(0, 120) });
+  if (!replace) {
+    // 첨부 파일은 본인이 올린 것만 쓸 수 있다
+    const fids = [...new Set(atts.filter((a) => a.fileId).map((a) => String(a.fileId)))];
+    if (fids.length) {
+      const own = await env.DB.prepare(`SELECT file_id FROM uploads WHERE user = ? AND file_id IN (${fids.map(() => '?').join(',')})`).bind(user, ...fids).all<{ file_id: string }>();
+      if (own.results.length !== fids.length) return json({ error: '첨부 파일을 찾을 수 없습니다. 다시 올려 주세요.' }, 400);
     }
+    // 사용자 메시지 블록: 첨부 → 질문 순
+    for (const a of atts) {
+      if (a.kind === 'text') {
+        const t = String(a.text || '');
+        if (t.length > MAX_INLINE_CHARS) return json({ error: `'${a.name}' 이(가) 너무 깁니다(최대 ${MAX_INLINE_CHARS.toLocaleString()}자).` }, 413);
+        userBlocks.push({ type: 'text', text: `<attachment name="${String(a.name).replace(/"/g, "'")}">\n${t}\n</attachment>` });
+      } else if (a.fileId && (a.kind === 'image' || a.kind === 'document')) {
+        userBlocks.push(a.kind === 'image'
+          ? { type: 'image', source: { type: 'file', file_id: a.fileId } }
+          : { type: 'document', source: { type: 'file', file_id: a.fileId }, title: String(a.name).slice(0, 120) });
+      }
+    }
+    userBlocks.push({ type: 'text', text: message || '(첨부 파일을 확인해 주세요)' });
   }
-  userBlocks.push({ type: 'text', text: message || '(첨부 파일을 확인해 주세요)' });
   // D1 한 행은 2MB 까지라, 넘으면 답을 받고도 저장에 실패한다 → 보내기 전에 막는다
   if (enc.encode(JSON.stringify(userBlocks)).byteLength > MAX_ROW_BYTES) return json({ error: '첨부한 글이 너무 깁니다. 파일을 나누거나 줄여서 보내 주세요(한 번에 약 1.5MB).' }, 413);
 
-  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
+  const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}${await personalText(env, user)}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
   const tools = body.webSearch ? [{ type: info.searchTool, name: 'web_search', max_uses: 5 }] : undefined;
   const betas = info.fallback ? ['server-side-fallback-2026-07-01'] : [];
 
@@ -170,12 +187,15 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
 
   const work = (async () => {
     const api = client(env);
-    const tok: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0 };
+    const tok: Tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, searches: 0 };
     const assistantBlocks: any[] = [];
     let stop: string | null = null;
     let stopDetails: any = null;
     let fellBack = false;
     let servedBy = info.id;
+    let aborted = false; // 사용자가 중단(연결 끊김)
+    let partial = ''; // 진행 중이던 응답의 글자(중단 시 저장용)
+    let partialChars = 0;
     try {
       await send({ t: 'meta', conversationId: convId });
       let msgs: any[] = [...history, { role: 'user', content: userBlocks }];
@@ -188,30 +208,34 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
           messages: msgs,
           thinking: { type: 'adaptive', display: 'summarized' },
           output_config: { effort: effort as any },
-          cache_control: { type: 'ephemeral' },
+          // 사람이 읽고 생각한 뒤 이어 묻는 채팅이라 5분을 넘기는 일이 많다 → 1시간 캐시
+          cache_control: { type: 'ephemeral', ttl: '1h' },
           ...(tools ? { tools: tools as any } : {}),
           ...(info.fallback ? { fallbacks: 'default' as const } : {}),
           betas,
         } as any);
 
+        partial = ''; partialChars = 0;
+        let startUsage: any = {};
         for await (const ev of stream as AsyncIterable<any>) {
-          if (ev.type === 'content_block_start') {
+          if (!open) { aborted = true; stream.abort(); break; } // 화면을 닫거나 중단하면 생성도 멈춰 비용을 아낀다
+          if (ev.type === 'message_start') startUsage = ev.message?.usage || {};
+          else if (ev.type === 'content_block_start') {
             const cb = ev.content_block;
             if (cb.type === 'thinking') await send({ t: 'think_start' });
             else if (cb.type === 'server_tool_use') await send({ t: 'status', d: '웹 검색 중…' });
             else if (cb.type === 'web_search_tool_result') await send({ t: 'status', d: Array.isArray(cb.content) ? `검색 결과 ${cb.content.length}건 확인` : '검색 오류' });
             else if (cb.type === 'fallback') await send({ t: 'status', d: '다른 모델로 이어서 답하는 중…' });
           } else if (ev.type === 'content_block_delta') {
-            if (ev.delta.type === 'text_delta') await send({ t: 'text', d: ev.delta.text });
-            else if (ev.delta.type === 'thinking_delta') await send({ t: 'think', d: ev.delta.thinking });
+            if (ev.delta.type === 'text_delta') { partial += ev.delta.text; partialChars += ev.delta.text.length; await send({ t: 'text', d: ev.delta.text }); }
+            else if (ev.delta.type === 'thinking_delta') { partialChars += ev.delta.thinking.length; await send({ t: 'think', d: ev.delta.thinking }); }
           }
         }
+        if (aborted) { addInput(tok, startUsage); tok.output += Math.ceil(partialChars / 2); break; } // 중단: 출력 토큰은 글자 수로 추정
         const fin: any = await stream.finalMessage();
         const u = fin.usage || {};
-        tok.input += u.input_tokens || 0;
+        addInput(tok, u);
         tok.output += u.output_tokens || 0;
-        tok.cacheRead += u.cache_read_input_tokens || 0;
-        tok.cacheWrite += u.cache_creation_input_tokens || 0;
         tok.searches += u.server_tool_use?.web_search_requests || 0;
         if ((u.iterations || []).some((x: any) => x.type === 'fallback_message')) { fellBack = true; servedBy = fin.model || servedBy; }
         stop = fin.stop_reason;
@@ -228,6 +252,11 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
           .bind(user, convId, info.id, tok.input, tok.output, tok.cacheRead, tok.cacheWrite, tok.searches, cost, now),
       ];
 
+      if (aborted) {
+        stop = 'aborted';
+        if (partial.trim()) assistantBlocks.push({ type: 'text', text: partial });
+        if (!assistantBlocks.length) { await env.DB.batch(stmts); return; } // 아무것도 안 나왔으면 비용만 남긴다
+      }
       if (stop === 'refusal' || !assistantBlocks.length) {
         await env.DB.batch(stmts); // 비용은 남기되 대화에는 넣지 않는다
         await send({ t: 'error', d: stop === 'refusal' ? `안전 정책으로 답할 수 없는 요청입니다${stopDetails?.category ? ` (${stopDetails.category})` : ''}. 표현을 바꿔 다시 시도해 보세요.` : '빈 응답이 왔습니다. 다시 시도해 주세요.' });
@@ -237,6 +266,7 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
       const title = (message || atts[0]?.name || '새 대화').replace(/\s+/g, ' ').slice(0, 40);
       const userMeta = JSON.stringify({ text: message, attachments: atts.map((a) => ({ name: a.name, kind: a.kind, fileId: a.fileId })) });
       const asstMeta = JSON.stringify({ model: info.id, servedBy, fellBack, effort, tokens: tok, cost, stop });
+      if (replaceFrom) stmts.push(env.DB.prepare('DELETE FROM messages WHERE conversation_id = ? AND id >= ?').bind(convId, replaceFrom));
       if (isNew) {
         stmts.unshift(env.DB.prepare('INSERT INTO conversations (id, user, title, model, created_at, updated_at) VALUES (?,?,?,?,?,?)').bind(convId, user, title, info.id, now, now));
       } else {
@@ -247,7 +277,7 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
         env.DB.prepare('INSERT INTO messages (conversation_id, role, content, meta, created_at) VALUES (?,?,?,?,?)').bind(convId, 'assistant', JSON.stringify(assistantBlocks), asstMeta, now),
       );
       await env.DB.batch(stmts);
-      await send({ t: 'done', title, cost, tokens: tok, model: info.id, servedBy, fellBack, stop, blocks: assistantBlocks.filter((x) => x.type === 'server_tool_use' || x.type === 'web_search_tool_result') });
+      await send({ t: 'done', title, cost, context: tok.input + tok.cacheRead + tok.cacheWrite + (tok.cacheWrite1h || 0), tokens: tok, model: info.id, servedBy, fellBack, stop, blocks: assistantBlocks.filter((x) => x.type === 'server_tool_use' || x.type === 'web_search_tool_result') });
     } catch (e) {
       const msg = e instanceof Anthropic.APIError ? friendly(e) : String((e as Error)?.message || e);
       await send({ t: 'error', d: msg });
@@ -258,6 +288,34 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   ctx.waitUntil(work);
 
   return new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+}
+
+function addInput(tok: Tokens, u: any) {
+  tok.input += u.input_tokens || 0;
+  tok.cacheRead += u.cache_read_input_tokens || 0;
+  const c = u.cache_creation;
+  if (c) { tok.cacheWrite += c.ephemeral_5m_input_tokens || 0; tok.cacheWrite1h = (tok.cacheWrite1h || 0) + (c.ephemeral_1h_input_tokens || 0); }
+  else tok.cacheWrite1h = (tok.cacheWrite1h || 0) + (u.cache_creation_input_tokens || 0); // 내역이 없으면 요청한 1시간 캐시로 본다
+}
+
+// ── 개인 지침(내 답변 스타일) ──────────────────────────────────────────────
+const MAX_PREFS = 1500;
+async function personalText(env: Env, user: string): Promise<string> {
+  const r = await env.DB.prepare('SELECT instructions FROM user_prefs WHERE user = ?').bind(user).first<{ instructions: string }>();
+  const t = (r?.instructions || '').trim();
+  return t ? `\n\n[이 사용자가 정한 답변 스타일 — 위 지침과 충돌하지 않는 범위에서 따릅니다]\n${t}` : '';
+}
+export async function getPrefs(env: Env, user: string) {
+  const r = await env.DB.prepare('SELECT instructions FROM user_prefs WHERE user = ?').bind(user).first<{ instructions: string }>();
+  return json({ instructions: r?.instructions || '', max: MAX_PREFS });
+}
+export async function putPrefs(req: Request, env: Env, user: string) {
+  let b: any; try { b = await req.json(); } catch { return json({ error: '잘못된 요청입니다.' }, 400); }
+  const t = String(b.instructions ?? '').trim();
+  if (t.length > MAX_PREFS) return json({ error: `${MAX_PREFS}자까지 쓸 수 있습니다.` }, 400);
+  await env.DB.prepare('INSERT INTO user_prefs (user, instructions, updated_at) VALUES (?,?,?) ON CONFLICT(user) DO UPDATE SET instructions = excluded.instructions, updated_at = excluded.updated_at')
+    .bind(user, t, new Date().toISOString()).run();
+  return json({ ok: true });
 }
 
 // ── 대화 목록·삭제 ─────────────────────────────────────────────────────────

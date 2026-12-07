@@ -1,5 +1,5 @@
 import { ASSETS } from './assets.generated';
-import { budgetInfo, defaultModel, deleteConversation, enabledModels, getConversation, handleChat, handleUpload, listConversations, spendSince, usageReport } from './chat';
+import { getPrefs, putPrefs, budgetInfo, defaultModel, deleteConversation, enabledModels, getConversation, handleChat, handleUpload, listConversations, spendSince, usageReport } from './chat';
 import { ingest, listItems } from './board';
 import { EFFORTS } from './models';
 import { currentUser, listMembers, login, logout, members } from './auth';
@@ -70,6 +70,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
       if (!user) return json({ error: '로그인이 필요합니다.', code: 'login' }, 401);
 
       if (url.pathname === '/api/chat' && req.method === 'POST') return handleChat(req, env, ctx, user);
+      if (url.pathname === '/api/prefs' && req.method === 'GET') return getPrefs(env, user);
+      if (url.pathname === '/api/prefs' && req.method === 'PUT') return putPrefs(req, env, user);
       if (url.pathname === '/api/upload' && req.method === 'POST') return handleUpload(req, env, user);
       if (url.pathname === '/api/usage' && req.method === 'GET') return usageReport(env);
       if (url.pathname === '/api/board' && req.method === 'GET') return listItems(url, env);

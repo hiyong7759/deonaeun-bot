@@ -162,6 +162,47 @@ await chat({ message: '지침 해제 확인' });
 ok(!JSON.stringify(mockReqs().filter((q) => q.body?.stream).at(-1).body.system).includes('표는 꼭 필요할 때만'), '해제하면 프롬프트에서 빠짐');
 let st = await fetch(BASE + `/api/reports/${sid}`, { method: 'POST', headers: { ...H, ...J }, body: JSON.stringify({ status: 'bogus' }) }); ok(st.status === 400, '잘못된 상태 거절');
 
+console.log('12) 중단·다시 생성·수정·개인 지침·1시간 캐시');
+const streamReqs = () => mockReqs().filter((q) => q.body?.stream);
+let c12 = await chat({ message: '첫 질문입니다' });
+const cid = c12.events[0].conversationId;
+ok(streamReqs().at(-1).body.cache_control?.ttl === '1h', '1시간 캐시 요청');
+let rg = await chat({ conversationId: cid, replace: 'regenerate' });
+let g = await (await fetch(`${BASE}/api/conversations/${cid}`, { headers: H })).json();
+ok(rg.done && g.messages.length === 2 && g.messages[0].meta.text === '첫 질문입니다', '다시 생성: 같은 질문으로 답만 교체(메시지 2개 유지)');
+ok(JSON.stringify(streamReqs().at(-1).body.messages.at(-1).content).includes('첫 질문입니다') && streamReqs().at(-1).body.messages.length === 1, '다시 생성 요청에 이전 답은 빠짐');
+let ed = await chat({ conversationId: cid, replace: 'edit', message: '고친 질문입니다' });
+g = await (await fetch(`${BASE}/api/conversations/${cid}`, { headers: H })).json();
+ok(ed.done && g.messages.length === 2 && g.messages[0].meta.text === '고친 질문입니다', '질문 수정: 마지막 질문을 바꿔 다시 답함');
+await chat({ conversationId: cid, message: '두 번째 질문' });
+await chat({ conversationId: cid, replace: 'regenerate' });
+g = await (await fetch(`${BASE}/api/conversations/${cid}`, { headers: H })).json();
+ok(g.messages.length === 4 && g.messages[0].meta.text === '고친 질문입니다' && g.messages[2].meta.text === '두 번째 질문', '여러 턴에서 마지막 턴만 교체');
+ok((await chat({ replace: 'regenerate' })).status === 404, '대화 없이 다시 생성은 거절');
+
+let pf = await fetch(BASE + '/api/prefs', { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ instructions: '결론부터 3줄로 답해 줘' }) });
+ok(pf.status === 200, '개인 지침 저장');
+ok((await (await fetch(BASE + '/api/prefs', { headers: H })).json()).instructions === '결론부터 3줄로 답해 줘', '개인 지침 조회');
+await chat({ message: '지침 확인' });
+ok(JSON.stringify(streamReqs().at(-1).body.system).includes('결론부터 3줄로 답해 줘'), '개인 지침이 시스템 프롬프트에 들어감');
+const other12 = await fetch(BASE + '/api/chat', { method: 'POST', headers: { 'x-user-name': encodeURIComponent('다른사람'), 'content-type': 'application/json' }, body: JSON.stringify({ message: '남의 지침 확인' }) }); await other12.text();
+ok(!JSON.stringify(streamReqs().at(-1).body.system).includes('결론부터 3줄로'), '다른 사람에게는 적용 안 됨');
+pf = await fetch(BASE + '/api/prefs', { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ instructions: 'x'.repeat(1501) }) }); ok(pf.status === 400, '1500자 초과 거절');
+await fetch(BASE + '/api/prefs', { method: 'PUT', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ instructions: '' }) });
+
+// 중단: 몇 조각 받고 끊으면 서버도 Anthropic 요청을 끊고, 받은 데까지 저장
+const ac = new AbortController();
+const sres = await fetch(BASE + '/api/chat', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ message: '느린답 부탁' }), signal: ac.signal });
+const rd = sres.body.getReader(); let sgot = '', sconv = '';
+while (!sgot.includes("조각3")) { const { value } = await rd.read(); sgot += new TextDecoder().decode(value); const m = sgot.match(/"conversationId":"([0-9a-f-]{36})"/); if (m) sconv = m[1]; }
+ac.abort();
+await new Promise((r) => setTimeout(r, 2500));
+ok(mockReqs().some((q) => q.upstreamAborted), '중단하면 서버도 생성을 멈춤(비용 절약)');
+g = await (await fetch(`${BASE}/api/conversations/${sconv}`, { headers: H })).json();
+const sa = g.messages?.at(-1);
+ok(sa?.role === 'assistant' && sa.meta.stop === 'aborted' && sa.content[0].text.includes('조각1') && !sa.content[0].text.includes('조각150'), '중단 전까지 나온 답은 저장');
+ok(sa?.meta.cost > 0, '중단해도 쓴 만큼 사용량 기록');
+
 console.log('10) 화면 파일');
 const html = await fetch(BASE + '/'); ok(html.status === 200 && (html.headers.get('content-security-policy') || '').includes("script-src 'self'"), '메인 페이지 + CSP 헤더');
 const apiH = await fetch(BASE + '/api/members'); ok(apiH.headers.get('x-content-type-options') === 'nosniff' && apiH.headers.get('strict-transport-security'), 'API 응답에도 보안 헤더');

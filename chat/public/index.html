@@ -32,6 +32,10 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4M4 4h13l-2 4 2 4H4"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.5 6.2L3 16M3 21v-5h5"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></symbol>
 </defs></svg>
 
@@ -74,6 +78,7 @@
       <div id="messages" class="messages" aria-live="polite"><div class="thread" id="thread"></div></div>
 
       <div class="composer-wrap">
+        <div id="long-note" class="long-note" hidden></div>
         <form id="composer" class="composer">
           <div id="chips" class="chips"></div>
           <textarea id="input" rows="1" placeholder="오늘 어떤 도움이 필요하세요?" title="Enter 전송 · Shift+Enter 줄바꿈"></textarea>
@@ -123,6 +128,7 @@
 </div>
 
 <div id="menu-user" class="menu user-menu" hidden role="menu">
+  <button type="button" class="mi" id="mi-prefs"><svg class="i"><use href="#i-pen"/></svg>내 답변 스타일</button>
   <button type="button" class="mi" id="mi-usage"><svg class="i"><use href="#i-chart"/></svg>이번 달 AI 사용 비용</button>
   <button type="button" class="mi" id="mi-report"><svg class="i"><use href="#i-flag"/></svg>오류 신고하기</button>
   <button type="button" class="mi" id="mi-reports"><svg class="i"><use href="#i-board"/></svg><span class="grow">접수된 신고 보기</span><span id="rp-count" class="count" hidden></span></button>
@@ -158,6 +164,16 @@
     <div class="row"><button type="button" class="btn" id="rp-cancel">닫기</button><button type="button" class="btn primary" id="rp-submit" disabled>이대로 제출</button></div>
   </div>
 </dialog>
+
+<dialog id="dlg-prefs" class="wide"><form id="prefs-form" method="dialog">
+  <h3>내 답변 스타일</h3>
+  <p class="muted">여기 적은 내용은 내 모든 대화에 적용됩니다. 매번 앞에 붙여 쓰던 요청을 적어 두세요.</p>
+  <textarea id="prefs-text" rows="7" maxlength="1500" placeholder="예)
+- 결론부터 3줄 이내로 답해 줘
+- 공공기관 보고서 말투(개조식)로 써 줘
+- 나는 웹기획자라 개발 용어는 짧게 풀어서 설명해 줘"></textarea>
+  <div class="row"><span id="prefs-count" class="muted grow"></span><button type="button" class="btn" id="prefs-cancel">취소</button><button class="btn primary">저장</button></div>
+</form></dialog>
 
 <dialog id="dlg-usage"><form method="dialog">
   <h3>이번 달 AI 사용 비용</h3>

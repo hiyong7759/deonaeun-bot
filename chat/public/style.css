@@ -315,3 +315,21 @@ dialog.wide{overflow:hidden}
 .rp-dlg .rp-card{flex:none;max-height:34%;overflow:auto}
 .rp-dlg .chk,.rp-dlg .rp-input,.rp-dlg .row{flex:none}
 .toast{white-space:pre-line;max-width:min(560px,92vw);line-height:1.6;cursor:pointer}
+
+/* 중단·다시 생성·수정·긴 대화 알림 */
+.send.stop{background:var(--fg);color:var(--bg);opacity:1}
+.only-last{display:none}
+.msg.last .only-last{display:inline-flex}
+.u-act{justify-content:flex-end;margin-top:4px}
+.msg.user{display:flex;flex-direction:column;align-items:flex-end}
+.msg.user .u-act .icon-btn{opacity:.55}.msg.user:hover .u-act .icon-btn{opacity:1}
+.edit-box{width:min(100%,640px)}
+.edit-box textarea{width:100%;border:1px solid var(--line2);border-radius:14px;padding:10px 14px;background:var(--surface);color:inherit;font:inherit;line-height:1.55;resize:vertical;outline:0}
+.edit-box textarea:focus{border-color:var(--accent)}
+.edit-box .row{display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+.long-note{display:flex;align-items:center;gap:10px;margin:0 6px 8px;padding:9px 14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 10%,var(--surface));font-size:13.5px;color:var(--fg2);line-height:1.5}
+.long-note .grow{flex:1}
+.long-note button{flex:none;font-size:13px;padding:5px 12px;border-radius:99px;border:1px solid var(--line2);background:var(--surface)}
+.is-home .long-note{display:none}
+.stopped-note{color:var(--muted);font-size:13px}
+.row .grow{flex:1;align-self:center}

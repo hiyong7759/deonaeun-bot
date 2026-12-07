@@ -29,13 +29,14 @@ export interface Tokens {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
+  cacheWrite: number; // 5분 캐시 쓰기(1.25배)
+  cacheWrite1h?: number; // 1시간 캐시 쓰기(2배)
   searches: number;
 }
 
 export function estimateCost(m: ModelInfo, t: Tokens): number {
   return (
-    (t.input * m.inPrice + t.output * m.outPrice + t.cacheRead * m.cacheReadPrice + t.cacheWrite * m.inPrice * 1.25) / 1e6 +
+    (t.input * m.inPrice + t.output * m.outPrice + t.cacheRead * m.cacheReadPrice + t.cacheWrite * m.inPrice * 1.25 + (t.cacheWrite1h || 0) * m.inPrice * 2) / 1e6 +
     t.searches * SEARCH_USD
   );
 }

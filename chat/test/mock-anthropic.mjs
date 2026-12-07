@@ -58,6 +58,16 @@ const server = http.createServer(async (req, res) => {
       sse(res, 'content_block_stop', { index: idx }); idx++; searches = 1;
     }
 
+    if (q.includes('느린답')) { // 중단 테스트용: 천천히 오래 보낸다. 중간에 끊기면 기록을 남긴다.
+      let closed = false; res.on('close', () => { if (!closed) fs.appendFileSync(LOG, JSON.stringify({ upstreamAborted: true }) + '\n'); });
+      sse(res, 'content_block_start', { index: idx, content_block: { type: 'text', text: '' } });
+      for (let i = 0; i < 200 && !res.destroyed; i++) { sse(res, 'content_block_delta', { index: idx, delta: { type: 'text_delta', text: `조각${i} ` } }); await new Promise((r) => setTimeout(r, 50)); }
+      if (res.destroyed) return;
+      closed = true;
+      sse(res, 'content_block_stop', { index: idx });
+      sse(res, 'message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 400 } });
+      sse(res, 'message_stop', {}); return res.end();
+    }
     const answer = q.includes('긴답')
       ? '# 제목\n\n| 항목 | 값 |\n|---|---|\n| A | 1 |\n| B | 2 |\n\n```js\nconsole.log("hi")\n```\n\n- 목록1\n- 목록2\n'
       : `모의 응답입니다. 받은 모델: ${body.model}. 질문 길이: ${q.length}자.`;

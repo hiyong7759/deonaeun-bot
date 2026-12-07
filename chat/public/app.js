@@ -210,7 +210,7 @@ function renderConvs() {
 }
 function newChat() {
   if (state.busy) return toast('답변이 끝난 뒤에 시작하세요.');
-  state.conv = null; $('#thread').innerHTML = ''; setHome(true); $('#greet').textContent = greeting();
+  state.conv = null; $('#thread').innerHTML = ''; setHome(true); longNote(0); $('#greet').textContent = greeting();
   renderConvs(); showView('chat'); $('#input').focus();
 }
 async function openConv(id) {
@@ -221,6 +221,8 @@ async function openConv(id) {
     $('#topic').textContent = d.conversation.title;
     const t = $('#thread'); t.innerHTML = '';
     for (const m of d.messages) m.role === 'user' ? addUser(m.meta?.text ?? '', m.meta?.attachments || []) : addAssistantStatic(m.content, m.meta);
+    const lastA = d.messages.filter((m) => m.role === 'assistant').at(-1);
+    markLast(); longNote(ctxOf(lastA?.meta?.tokens), lastA?.meta?.cost);
     scrollDown(true);
   } catch (e) { toast(e.message); }
 }
@@ -231,8 +233,10 @@ const fileCard = (name) => `<span class="file-card"><span class="fi">${ic('file'
 function addUser(text, atts) {
   setHome(false);
   const d = document.createElement('div'); d.className = 'msg user';
-  d.innerHTML = (atts.length ? `<div class="att">${atts.map((a) => fileCard(a.name)).join('')}</div>` : '') + `<div class="bubble">${esc(text)}</div>`;
+  d.innerHTML = (atts.length ? `<div class="att">${atts.map((a) => fileCard(a.name)).join('')}</div>` : '') + `<div class="bubble">${esc(text)}</div>`
+    + `<div class="u-act only-last"><button type="button" class="icon-btn ed" title="질문 수정">${ic('edit')}</button></div>`;
   $('#thread').appendChild(d); scrollDown(true);
+  return d;
 }
 function sourcesOf(blocks) {
   const seen = new Set(), out = [];
@@ -240,14 +244,16 @@ function sourcesOf(blocks) {
   return out;
 }
 const queriesOf = (blocks) => (blocks || []).filter((b) => b.type === 'server_tool_use' && b.input?.query).map((b) => b.input.query);
+const ctxOf = (t = {}) => (t.input || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0) + (t.cacheWrite1h || 0);
 function metaLine(meta) {
   if (!meta) return '';
   const t = meta.tokens || {}; const p = [modelLabel(meta.model)];
   if (meta.fellBack) p.push('다른 모델로 이어서 답함');
-  p.push(`입력 ${((t.input || 0) + (t.cacheRead || 0) + (t.cacheWrite || 0)).toLocaleString()} · 출력 ${(t.output || 0).toLocaleString()}`);
+  p.push(`입력 ${ctxOf(t).toLocaleString()} · 출력 ${(t.output || 0).toLocaleString()}`);
   if (t.searches) p.push(`검색 ${t.searches}회`);
   p.push('약 ' + usd(meta.cost || 0));
   if (meta.stop === 'max_tokens') p.push('길이 제한으로 잘림');
+  if (meta.stop === 'aborted') p.push('중단됨');
   return p.join(' · ');
 }
 function fillSources(el, blocks) {
@@ -263,7 +269,7 @@ function buildAssistant() {
   d.innerHTML = `${ic('spark', 'avatar-ai')}<div class="col"><div class="status" hidden></div>
     <details class="think" hidden><summary>${ic('right', 'sm')}생각 과정</summary><div class="tb"></div></details>
     <div class="bubble md"></div><div class="sources"></div>
-    <div class="act-row" hidden><button type="button" class="icon-btn cp" title="복사">${ic('copy')}</button><span class="meta"></span></div></div>`;
+    <div class="act-row" hidden><button type="button" class="icon-btn cp" title="복사">${ic('copy')}</button><button type="button" class="icon-btn rg only-last" title="다시 생성">${ic('retry')}</button><span class="meta"></span></div></div>`;
   $('#thread').appendChild(d);
   const a = { root: d, avatar: $('.avatar-ai', d), status: $('.status', d), think: $('.think', d), tb: $('.tb', d), text: $('.bubble', d), sources: $('.sources', d), act: $('.act-row', d), meta: $('.meta', d), raw: '' };
   $('.cp', d).onclick = (e) => copyText(a.raw, e.currentTarget);
@@ -278,33 +284,84 @@ function addAssistantStatic(blocks, meta) {
 }
 
 // ── 보내기(스트리밍) ──────────────────────────────────────────────────────
-function refreshSend() { $('#btn-send').disabled = state.busy || (!$('#input').value.trim() && !state.atts.length); }
+function refreshSend() {
+  const b = $('#btn-send');
+  b.classList.toggle('stop', state.busy);
+  b.title = state.busy ? '답변 중단' : '전송';
+  b.innerHTML = ic(state.busy ? 'stop' : 'send');
+  b.disabled = !state.busy && !$('#input').value.trim() && !state.atts.length;
+}
 function setBusy(b) { state.busy = b; refreshSend(); }
+let ctrl = null;
+function stopGen() { if (ctrl) ctrl.abort(); }
+function markLast() {
+  $$('#thread .msg.last').forEach((m) => m.classList.remove('last'));
+  $$('#thread .msg.user:not(.failed)').at(-1)?.classList.add('last');
+  $$('#thread .msg.assistant:not(.failed)').at(-1)?.classList.add('last');
+}
+const LONG_CTX = 100_000;
+function longNote(ctx, cost) {
+  const el = $('#long-note');
+  if (!ctx || ctx < LONG_CTX) { el.hidden = true; return; }
+  el.innerHTML = `<span class="grow">이 대화는 질문할 때마다 앞 내용 약 ${Math.round(ctx / 10000)}만 토큰을 다시 읽습니다${cost ? `(방금 약 ${usd(cost)})` : ''}. 새 주제라면 새 채팅이 더 빠르고 저렴합니다.</span><button type="button">새 채팅</button>`;
+  $('button', el).onclick = newChat; el.hidden = false;
+}
+const opts = () => ({ model: state.model, effort: state.effort, webSearch: state.search });
+const lastAssistantAfter = (u) => { const a = $$('#thread .msg.assistant').at(-1); return a && u && (u.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) ? a : null; };
 
 async function send() {
   if (state.busy) return;
   const input = $('#input'), text = input.value.trim();
   if (state.atts.some((a) => !a.ready)) return toast('파일 올리는 중입니다. 잠시만요.');
   const atts = state.atts.slice(); if (!text && !atts.length) return;
-
-  setBusy(true); addUser(text, atts);
-  const saved = { text, atts };
+  const u = addUser(text, atts);
   input.value = ''; autosize(); state.atts = []; renderChips();
-  const a = buildAssistant(); a.status.hidden = false; a.status.textContent = '생각하는 중…';
-  const body = {
+  const isNew = !state.conv;
+  await runStream({
     conversationId: state.conv || undefined, message: text,
-    attachments: atts.map((x) => ({ name: x.name, kind: x.kind, text: x.text, fileId: x.fileId })),
-    model: state.model, effort: state.effort, webSearch: state.search,
+    attachments: atts.map((x) => ({ name: x.name, kind: x.kind, text: x.text, fileId: x.fileId })), ...opts(),
+  }, u, {
+    restore: () => { u.classList.add('failed'); input.value = text; state.atts = atts; renderChips(); autosize(); },
+    cancelled: () => { u.remove(); input.value = text; state.atts = atts; renderChips(); autosize(); if (isNew) { state.conv = null; if (!$('#thread .msg')) setHome(true); } },
+  });
+}
+async function regenerate() {
+  if (state.busy || !state.conv) return;
+  const u = $$('#thread .msg.user:not(.failed)').at(-1);
+  lastAssistantAfter(u)?.remove();
+  await runStream({ conversationId: state.conv, replace: 'regenerate', ...opts() }, u, { resync: true });
+}
+function startEdit(m) {
+  if (state.busy) return;
+  const bub = $('.bubble', m), old = bub.textContent;
+  const box = document.createElement('div'); box.className = 'edit-box';
+  box.innerHTML = `<textarea rows="3"></textarea><div class="row"><button class="btn" type="button">취소</button><button class="btn primary" type="button">보내기</button></div>`;
+  const ta = $('textarea', box); ta.value = old; bub.replaceWith(box); ta.focus();
+  const [cancel, ok] = $$('button', box);
+  const close = () => box.replaceWith(bub);
+  cancel.onclick = close;
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); ok.click(); } });
+  ok.onclick = async () => {
+    const t = ta.value.trim(); if (!t || state.busy) return;
+    bub.textContent = t; close();
+    lastAssistantAfter(m)?.remove();
+    await runStream({ conversationId: state.conv, replace: 'edit', message: t, ...opts() }, m, { resync: true });
   };
-  let raf = 0;
+}
+
+async function runStream(body, u, { restore, cancelled, resync } = {}) {
+  setBusy(true); markLast();
+  const a = buildAssistant(); a.status.hidden = false; a.status.textContent = '생각하는 중…';
+  ctrl = new AbortController();
+  let raf = 0, finished = false;
   const paint = () => { raf = 0; renderMd(a.text, a.raw); scrollDown(); };
   const fail = (msg) => {
-    a.status.hidden = true; a.avatar.classList.remove('busy');
+    a.status.hidden = true;
     a.root.querySelector('.col').insertAdjacentHTML('beforeend', `<div class="err">⚠ ${esc(msg)}</div>`);
-    if (!a.raw) { input.value = saved.text; state.atts = saved.atts; renderChips(); autosize(); refreshSend(); }
+    if (!a.raw) { a.root.classList.add('failed'); restore?.(); }
   };
   try {
-    const res = await fetch('/api/chat', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body) });
+    const res = await fetch('/api/chat', { method: 'POST', headers: headers({ 'content-type': 'application/json' }), body: JSON.stringify(body), signal: ctrl.signal });
     if (!res.ok) { let d = null; try { d = await res.json(); } catch {} throw new Error(d?.error || `요청 실패(${res.status})`); }
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
@@ -322,18 +379,29 @@ async function send() {
         else if (ev.t === 'text') { a.status.hidden = true; a.raw += ev.d; if (!raf) raf = requestAnimationFrame(paint); }
         else if (ev.t === 'error') fail(ev.d);
         else if (ev.t === 'done') {
+          finished = true;
           if (raf) cancelAnimationFrame(raf); paint();
-          a.status.hidden = true; a.avatar.classList.remove('busy'); fillSources(a.sources, ev.blocks);
+          a.status.hidden = true; fillSources(a.sources, ev.blocks);
           a.meta.textContent = metaLine({ model: ev.model, fellBack: ev.fellBack, tokens: ev.tokens, cost: ev.cost, stop: ev.stop });
           a.act.hidden = false; a.think.open = false;
           $('#topic').textContent = ev.title || $('#topic').textContent;
+          longNote(ev.context, ev.cost);
           await loadConvs(); refreshSpent();
         }
       }
     }
-  } catch (e) { fail(e.message); }
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      // 서버도 생성을 멈추고, 나온 부분까지만 저장한다
+      a.status.hidden = true;
+      if (a.raw) { paint(); a.meta.textContent = '중단됨'; a.act.hidden = false; }
+      else { a.root.remove(); if (!resync) cancelled?.(); }
+      setTimeout(() => { loadConvs(); refreshSpent(); if (resync && state.conv) openConv(state.conv); }, 1500);
+    } else fail(e.message);
+  }
   if (raf) { cancelAnimationFrame(raf); paint(); }
-  a.avatar.classList.remove('busy'); setBusy(false); input.focus();
+  if (!finished && resync && a.root.classList.contains('failed')) setTimeout(() => state.conv && !state.busy && openConv(state.conv), 2500);
+  ctrl = null; setBusy(false); markLast(); $('#input').focus();
 }
 
 // ── 첨부 ──────────────────────────────────────────────────────────────────
@@ -462,6 +530,12 @@ function attachToChat(it) {
 }
 function newChatKeep() { if (!state.conv) setHome(true); }
 
+async function openPrefs() {
+  try { const d = await api('/api/prefs'); $('#prefs-text').value = d.instructions; } catch (e) { return toast(e.message); }
+  $('#prefs-count').textContent = `${$('#prefs-text').value.length} / 1500자`;
+  $('#dlg-prefs').showModal(); $('#prefs-text').focus();
+}
+
 // ── 신고·개선 ─────────────────────────────────────────────────────────────
 const CAT = { bug: '오류', quality: '답변 품질', feature: '기능 요청', other: '기타' };
 const SEV = { low: '낮음', medium: '보통', high: '높음' };
@@ -579,7 +653,18 @@ function bind() {
   $('#rp-text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); rpSend(); } });
   $('#rp-submit').onclick = submitReport;
 
-  $('#composer').onsubmit = (e) => { e.preventDefault(); send(); };
+  $('#composer').onsubmit = (e) => { e.preventDefault(); state.busy ? stopGen() : send(); };
+  $('#thread').addEventListener('click', (e) => {
+    if (e.target.closest('.rg')) regenerate();
+    else if (e.target.closest('.ed')) startEdit(e.target.closest('.msg'));
+  });
+  $('#mi-prefs').onclick = () => { closeMenus(); openPrefs(); };
+  $('#prefs-cancel').onclick = () => $('#dlg-prefs').close();
+  $('#prefs-text').addEventListener('input', () => { $('#prefs-count').textContent = `${$('#prefs-text').value.length} / 1500자`; });
+  $('#prefs-form').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api('/api/prefs', { method: 'PUT', json: { instructions: $('#prefs-text').value } }); $('#dlg-prefs').close(); toast('저장했습니다. 다음 질문부터 적용됩니다.'); } catch (er) { toast(er.message); }
+  };
   const inp = $('#input');
   inp.addEventListener('input', () => { autosize(); refreshSend(); });
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); send(); } });
