@@ -4,7 +4,7 @@ import { ingest, listItems } from './board';
 import { EFFORTS } from './models';
 import { currentUser, listMembers, login, logout, members } from './auth';
 import { adoptSuggestion, draftReport, listReports, removeGuideline, submitReport, updateReport } from './reports';
-import { ipAllowed, json, type Env } from './util';
+import { ipAllowed, isTester, json, type Env } from './util';
 
 const CSP = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
@@ -31,7 +31,7 @@ export default {
 
     // 허용 IP 가 아니면 존재하지 않는 사이트처럼 보이게 한다
     const ip = req.headers.get('cf-connecting-ip');
-    if (env.DEV_ALLOW_ALL !== '1' && !ipAllowed(ip, env.ALLOWED_IPS)) return new Response('Not Found', { status: 404 });
+    if (env.DEV_ALLOW_ALL !== '1' && !ipAllowed(ip, env.ALLOWED_IPS) && !isTester(req, env)) return new Response('Not Found', { status: 404 });
 
     if (!url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('Method Not Allowed', { status: 405 });

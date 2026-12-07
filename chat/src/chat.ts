@@ -1,7 +1,7 @@
 import { guidelineText } from './reports';
 import Anthropic, { toFile } from '@anthropic-ai/sdk';
 import { EFFORTS, MODELS, estimateCost, modelById, type ModelInfo, type Tokens } from './models';
-import { budgetWindowStart, json, kstDateString, kstDayStart, type Env } from './util';
+import { budgetWindowStart, json, kstDateString, kstDayStart, type Env, TEST_USER, TEST_DAILY_USD } from './util';
 
 const MAX_TOKENS = 32000;
 const MAX_CONTINUE = 6; // pause_turn 이어받기 상한
@@ -116,9 +116,10 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
   const b = budgetInfo(env);
   const monthly = await spendSince(env, b.since);
   if (b.budget > 0 && monthly >= b.budget) return json({ error: `이번 기간 예산($${b.budget})에 도달해 새 요청을 막았습니다.`, code: 'budget' }, 429);
-  if (b.dailyLimit > 0) {
+  const daily = user === TEST_USER ? TEST_DAILY_USD : b.dailyLimit;
+  if (daily > 0) {
     const today = await spendSince(env, kstDayStart(), user);
-    if (today >= b.dailyLimit) return json({ error: `오늘 개인 한도($${b.dailyLimit})에 도달했습니다.`, code: 'daily' }, 429);
+    if (today >= daily) return json({ error: `오늘 개인 한도($${daily})에 도달했습니다.`, code: 'daily' }, 429);
   }
 
   // 대화 불러오기

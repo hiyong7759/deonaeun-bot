@@ -12,6 +12,19 @@ export interface Env {
   DAILY_USER_LIMIT_USD?: string;
   SYSTEM_PROMPT?: string;
   MEMBERS?: string; // 쉼표로 구분한 팀원 이름
+  TEST_TOKEN?: string; // 자동 점검용. Authorization: Bearer <값> 이면 허용 IP 밖에서도 '테스트봇'으로 접속
+}
+
+/** 자동 점검 계정. 팀원 목록에 나오지 않고, 하루 $1 까지만 쓴다. */
+export const TEST_USER = '테스트봇';
+export const TEST_DAILY_USD = 1;
+export function isTester(req: Request, env: Env): boolean {
+  const want = env.TEST_TOKEN || '';
+  const got = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (want.length < 32 || got.length !== want.length) return false;
+  let d = 0;
+  for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return d === 0;
 }
 
 export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>

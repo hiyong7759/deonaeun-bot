@@ -1,4 +1,4 @@
-import { json, type Env } from './util';
+import { json, type Env, isTester, TEST_USER } from './util';
 
 export const DEFAULT_MEMBERS = ['조용희', '정동현', '최혜준', '김민수'];
 export const members = (env: Env) => (env.MEMBERS ? env.MEMBERS.split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_MEMBERS);
@@ -33,6 +33,7 @@ export function cookieOf(req: Request, name: string): string | null {
 
 /** 요청의 로그인 사용자. 로컬 개발(DEV_ALLOW_ALL)에서만 X-User-Name 을 인정한다. */
 export async function currentUser(req: Request, env: Env): Promise<string | null> {
+  if (isTester(req, env)) return TEST_USER;
   const list = members(env);
   if (env.DEV_ALLOW_ALL === '1') {
     const h = req.headers.get('x-user-name');
