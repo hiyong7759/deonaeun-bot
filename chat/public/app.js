@@ -362,6 +362,13 @@ async function upload(blob, name) {
   if (!res.ok) throw new Error(d?.error || `업로드 실패(${res.status})`);
   return d;
 }
+// 글은 메시지에 넣지 않고 Anthropic 에 파일로 올린다(대화 저장 한도에 걸리지 않게).
+async function uploadText(att, text, name) {
+  const blob = new Blob([text], { type: 'text/plain' });
+  if (!text.trim()) throw new Error(`'${att.name}' 에 글자가 없습니다.`);
+  if (blob.size > 10 * 1048576) throw new Error(`'${att.name}' 이(가) 너무 큽니다(글자 기준 10MB 까지).`);
+  const r = await upload(blob, name); att.kind = 'document'; att.fileId = r.fileId;
+}
 async function addFiles(files) {
   for (const f of files) {
     if (state.atts.length >= 8) { toast('첨부는 8개까지입니다.'); break; }
@@ -371,9 +378,10 @@ async function addFiles(files) {
       const lower = (f.name || '').toLowerCase();
       if (/\.docx$/.test(lower)) {
         await loadMammoth(); const r = await mammoth.extractRawText({ arrayBuffer: await f.arrayBuffer() });
-        att.kind = 'text'; att.text = r.value; if (!att.text.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다.');
+        if (!r.value.trim()) throw new Error('Word 문서에서 글자를 읽지 못했습니다.');
+        await uploadText(att, r.value, att.name.replace(/\.docx$/i, '') + '.txt');
       } else if (/\.svg$/.test(lower) || (TEXT_EXT.test(lower) && !f.type.startsWith('image/')) || f.type.startsWith('text/')) {
-        att.kind = 'text'; att.text = await f.text();
+        await uploadText(att, await f.text(), att.name);
       } else if (f.type.startsWith('image/')) {
         const r = await upload(await downscale(f), att.name.replace(/\.\w+$/, '') + '.jpg'); att.kind = 'image'; att.fileId = r.fileId;
       } else if (f.type === 'application/pdf' || /\.pdf$/.test(lower)) {

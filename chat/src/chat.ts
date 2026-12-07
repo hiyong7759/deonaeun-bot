@@ -48,17 +48,18 @@ export function budgetInfo(env: Env) {
 const UPLOAD_TYPES: Record<string, 'image' | 'document'> = {
   'image/png': 'image', 'image/jpeg': 'image', 'image/gif': 'image', 'image/webp': 'image',
   'application/pdf': 'document',
+  'text/plain': 'document', // 텍스트·Word 에서 뽑은 글
 };
 
 export async function handleUpload(req: Request, env: Env, user: string): Promise<Response> {
   const type = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const kind = UPLOAD_TYPES[type];
-  if (!kind) return json({ error: '이미지(png·jpg·gif·webp)와 PDF만 올릴 수 있습니다.' }, 415);
+  if (!kind) return json({ error: '이미지(png·jpg·gif·webp)·PDF·텍스트만 올릴 수 있습니다.' }, 415);
   let name = 'file';
   try { name = decodeURIComponent(req.headers.get('x-file-name') || 'file'); } catch {}
   name = name.replace(/[\u0000-\u001f/\\]/g, '_').slice(0, 120);
   const buf = await req.arrayBuffer();
-  const limit = kind === 'image' ? 5 * 1024 * 1024 : 30 * 1024 * 1024;
+  const limit = kind === 'image' ? 5 * 1024 * 1024 : type === 'text/plain' ? 10 * 1024 * 1024 : 30 * 1024 * 1024;
   if (!buf.byteLength) return json({ error: '빈 파일입니다.' }, 400);
   if (buf.byteLength > limit) return json({ error: `파일이 너무 큽니다(최대 ${limit / 1048576}MB).` }, 413);
   try {
