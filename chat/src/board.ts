@@ -20,7 +20,7 @@ export async function ingest(req: Request, env: Env): Promise<Response> {
       env.DB.prepare(
         `INSERT INTO items (key, grp, org, board, title, date, url, summary, created_at) VALUES (?,?,?,?,?,?,?,?,?)
          ON CONFLICT(key) DO UPDATE SET grp=excluded.grp, org=excluded.org, board=excluded.board, title=excluded.title, date=excluded.date, url=excluded.url, summary=COALESCE(excluded.summary, items.summary)`,
-      ).bind(clip(i.key, 500), clip(i.group, 40), clip(i.org, 80), clip(i.board, 80), clip(i.title.trim(), 300), clip(i.date ?? '', 10) || null, clip(i.url, 1000), clip(i.summary, 2000), now),
+      ).bind(clip(i.key, 500), clip(i.group, 40), clip(i.org, 80), clip(i.board, 80), clip(i.title.trim(), 300), clip(i.date ?? '', 10) || null, (/^https?:\/\//i.test(i.url || '') ? clip(i.url, 1000) : null), clip(i.summary, 2000), now),
     );
   for (let k = 0; k < stmts.length; k += 50) await env.DB.batch(stmts.slice(k, k + 50));
   return json({ ok: true, upserted: stmts.length });

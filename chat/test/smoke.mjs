@@ -77,6 +77,10 @@ const pdf = Buffer.from('%PDF-1.4 mock');
 let up = await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H, 'content-type': 'application/pdf', 'x-file-name': encodeURIComponent('제안서.pdf') }, body: pdf });
 let upj = await up.json(); ok(up.status === 200 && upj.fileId?.startsWith('file_mock_') && upj.kind === 'document', 'PDF 업로드 → file_id');
 up = await fetch(BASE + '/api/upload', { method: 'POST', headers: { ...H, 'content-type': 'application/zip', 'x-file-name': 'a.zip' }, body: pdf }); ok(up.status === 415, 'zip 거부 415');
+const steal = await fetch(BASE + '/api/chat', { method: 'POST', headers: { 'x-user-name': encodeURIComponent('다른사람'), 'content-type': 'application/json' }, body: JSON.stringify({ message: '남의 파일', attachments: [{ name: 'x.pdf', kind: 'document', fileId: upj.fileId }] }) });
+ok(steal.status === 400, '다른 사람이 올린 파일 ID 는 첨부 불가');
+const big = await fetch(BASE + '/api/chat', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ message: 'x', attachments: [1, 2, 3, 4, 5].map((i) => ({ name: i + '.txt', kind: 'text', text: '가'.repeat(390000) })) }) });
+ok(big.status === 413, '저장 한도를 넘는 첨부는 보내기 전에 거절');
 r = await chat({ message: '요약해줘', attachments: [{ name: '제안서.pdf', kind: 'document', fileId: upj.fileId }, { name: '메모.txt', kind: 'text', text: '회의 메모 내용' }], model: 'claude-opus-5-5' });
 req = mockReqs().filter((x) => x.path?.startsWith('/v1/messages')).at(-1);
 const uc = req.body.messages.at(-1).content;
@@ -156,6 +160,7 @@ let st = await fetch(BASE + `/api/reports/${sid}`, { method: 'POST', headers: { 
 
 console.log('10) 화면 파일');
 const html = await fetch(BASE + '/'); ok(html.status === 200 && (html.headers.get('content-security-policy') || '').includes("script-src 'self'"), '메인 페이지 + CSP 헤더');
+const apiH = await fetch(BASE + '/api/members'); ok(apiH.headers.get('x-content-type-options') === 'nosniff' && apiH.headers.get('strict-transport-security'), 'API 응답에도 보안 헤더');
 ok((await fetch(BASE + '/vendor/marked.umd.js')).status === 200, '번들된 라이브러리 제공');
 
 console.log(fail ? `\n실패 ${fail}건` : '\n전부 통과');

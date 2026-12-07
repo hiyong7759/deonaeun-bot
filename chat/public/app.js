@@ -13,6 +13,7 @@ const EFFORT_LABEL = { low: '빠르게', medium: '보통', high: '깊게', xhigh
 const ic = (n, c = '') => `<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const usd = (n) => (n < 0.01 && n > 0 ? '<$0.01' : '$' + (n || 0).toFixed(n >= 10 ? 1 : 2));
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
 const modelLabel = (id) => state.models.find((m) => m.id === id)?.label || id;
 function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -235,7 +236,7 @@ function addUser(text, atts) {
 }
 function sourcesOf(blocks) {
   const seen = new Set(), out = [];
-  for (const b of blocks || []) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) if (r.url && !seen.has(r.url)) { seen.add(r.url); out.push({ title: r.title || r.url, url: r.url }); }
+  for (const b of blocks || []) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) if (safeUrl(r.url) && !seen.has(r.url)) { seen.add(r.url); out.push({ title: r.title || r.url, url: r.url }); }
   return out;
 }
 const queriesOf = (blocks) => (blocks || []).filter((b) => b.type === 'server_tool_use' && b.input?.query).map((b) => b.input.query);
@@ -396,7 +397,7 @@ async function loadBoard(reset) {
     for (const it of d.items) {
       const el = document.createElement('div'); el.className = 'item';
       el.innerHTML = `<div class="top"><span class="org">${esc(it.org || '')}</span><span>${esc(it.board || '')}</span><span>${esc(it.date || '')}</span></div>
-        <a class="ttl" ${it.url ? `href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"` : ''}>${esc(it.title)}</a>
+        <a class="ttl" ${safeUrl(it.url) ? `href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"` : ''}>${esc(it.title)}</a>
         ${it.summary ? `<div class="sum">${esc(it.summary.slice(0, 200))}</div>` : ''}
         <div class="act"><button class="ghost">${ic('chat', 'sm')}이 내용으로 질문하기</button></div>`;
       $('.ghost', el).onclick = () => attachToChat(it);

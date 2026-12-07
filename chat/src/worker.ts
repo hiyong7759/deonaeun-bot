@@ -14,12 +14,17 @@ function withHeaders(res: Response): Response {
   h.set('x-content-type-options', 'nosniff');
   h.set('referrer-policy', 'no-referrer');
   h.set('x-robots-tag', 'noindex, nofollow');
+  h.set('strict-transport-security', 'max-age=31536000');
+  h.set('x-frame-options', 'DENY');
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 }
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    // DEV_ALLOW_ALL 은 내 컴퓨터에서 온 요청에만 통한다. 운영에서는 Cloudflare 가 실제 접속 IP 를 넣으므로 실수로 켜도 열리지 않는다.
+    const from = req.headers.get('cf-connecting-ip') || '';
+    if (env.DEV_ALLOW_ALL === '1' && !['', '127.0.0.1', '::1'].includes(from)) env = { ...env, DEV_ALLOW_ALL: undefined };
 
     // 수집 PC 가 올리는 경로만 IP 검사 대신 토큰 검사
     if (url.pathname === '/api/ingest' && req.method === 'POST') return ingest(req, env);
@@ -36,6 +41,11 @@ export default {
       return withHeaders(new Response(req.method === 'HEAD' ? null : a.body, { headers: { 'content-type': a.type, 'cache-control': cache } }));
     }
 
+    return withHeaders(await api(req, env, ctx, url));
+  },
+} satisfies ExportedHandler<Env>;
+
+async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
     try {
       if (url.pathname === '/api/members' && req.method === 'GET') return listMembers(env);
       if (url.pathname === '/api/login' && req.method === 'POST') return login(req, env);
@@ -60,7 +70,7 @@ export default {
       if (!user) return json({ error: '로그인이 필요합니다.', code: 'login' }, 401);
 
       if (url.pathname === '/api/chat' && req.method === 'POST') return handleChat(req, env, ctx, user);
-      if (url.pathname === '/api/upload' && req.method === 'POST') return handleUpload(req, env);
+      if (url.pathname === '/api/upload' && req.method === 'POST') return handleUpload(req, env, user);
       if (url.pathname === '/api/usage' && req.method === 'GET') return usageReport(env);
       if (url.pathname === '/api/board' && req.method === 'GET') return listItems(url, env);
 
@@ -82,5 +92,4 @@ export default {
       console.error(e);
       return json({ error: '서버 오류가 났습니다.' }, 500);
     }
-  },
-} satisfies ExportedHandler<Env>;
+}

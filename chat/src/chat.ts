@@ -7,6 +7,7 @@ const MAX_TOKENS = 32000;
 const MAX_CONTINUE = 6; // pause_turn 이어받기 상한
 const MAX_INLINE_CHARS = 400_000;
 const FILE_EXPIRE_SEC = 90 * 86400;
+const MAX_ROW_BYTES = 1_500_000;
 
 const DEFAULT_SYSTEM = `당신은 공공기관 웹서비스 구축·운영(SI/SM) 업무를 하는 UI/UX·웹기획 부서의 업무 도우미입니다.
 - 생각(추론) 과정도 한국어로 합니다. 한국어로 답합니다. 결론을 먼저 말하고 근거를 짧게 붙입니다.
@@ -49,7 +50,7 @@ const UPLOAD_TYPES: Record<string, 'image' | 'document'> = {
   'application/pdf': 'document',
 };
 
-export async function handleUpload(req: Request, env: Env): Promise<Response> {
+export async function handleUpload(req: Request, env: Env, user: string): Promise<Response> {
   const type = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const kind = UPLOAD_TYPES[type];
   if (!kind) return json({ error: '이미지(png·jpg·gif·webp)와 PDF만 올릴 수 있습니다.' }, 415);
@@ -65,6 +66,7 @@ export async function handleUpload(req: Request, env: Env): Promise<Response> {
       file: await toFile(new Blob([buf], { type }), name, { type }),
       expires_in_seconds: FILE_EXPIRE_SEC,
     });
+    await env.DB.prepare('INSERT OR IGNORE INTO uploads (file_id, user, created_at) VALUES (?,?,?)').bind(f.id, user, new Date().toISOString()).run();
     return json({ fileId: f.id, kind, name });
   } catch (e) {
     return apiError(e);
@@ -129,6 +131,13 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
     convId = crypto.randomUUID();
   }
 
+  // 첨부 파일은 본인이 올린 것만 쓸 수 있다
+  const fids = [...new Set(atts.filter((a) => a.fileId).map((a) => String(a.fileId)))];
+  if (fids.length) {
+    const own = await env.DB.prepare(`SELECT file_id FROM uploads WHERE user = ? AND file_id IN (${fids.map(() => '?').join(',')})`).bind(user, ...fids).all<{ file_id: string }>();
+    if (own.results.length !== fids.length) return json({ error: '첨부 파일을 찾을 수 없습니다. 다시 올려 주세요.' }, 400);
+  }
+
   // 사용자 메시지 블록: 첨부 → 질문 순
   const userBlocks: any[] = [];
   for (const a of atts) {
@@ -143,6 +152,8 @@ export async function handleChat(req: Request, env: Env, ctx: ExecutionContext, 
     }
   }
   userBlocks.push({ type: 'text', text: message || '(첨부 파일을 확인해 주세요)' });
+  // D1 한 행은 2MB 까지라, 넘으면 답을 받고도 저장에 실패한다 → 보내기 전에 막는다
+  if (enc.encode(JSON.stringify(userBlocks)).byteLength > MAX_ROW_BYTES) return json({ error: '첨부한 글이 너무 깁니다. 파일을 나누거나 줄여서 보내 주세요(한 번에 약 1.5MB).' }, 413);
 
   const system = [{ type: 'text', text: `${env.SYSTEM_PROMPT || DEFAULT_SYSTEM}${await guidelineText(env)}\n오늘 날짜: ${kstDateString()} (한국시간)` }];
   const tools = body.webSearch ? [{ type: info.searchTool, name: 'web_search', max_uses: 5 }] : undefined;
@@ -270,7 +281,11 @@ export async function deleteConversation(env: Env, user: string, id: string) {
   const api = client(env);
   for (const r of rows.results) {
     try {
-      for (const a of JSON.parse(r.meta || '{}').attachments || []) if (a.fileId) await api.files.delete(a.fileId).catch(() => {});
+      for (const a of JSON.parse(r.meta || '{}').attachments || []) {
+        if (!a.fileId) continue;
+        const own = await env.DB.prepare('DELETE FROM uploads WHERE file_id = ? AND user = ?').bind(a.fileId, user).run();
+        if (own.meta.changes) await api.files.delete(a.fileId).catch(() => {});
+      }
     } catch {}
   }
   await env.DB.batch([
